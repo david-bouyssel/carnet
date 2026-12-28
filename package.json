@@ -1,0 +1,27 @@
+{
+  "name": "carnet",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run tests/unit.test.ts",
+    "build": "tsc --noEmit && vite build",
+    "emu": "firebase emulators:exec --only auth,firestore --project demo-carnet",
+    "test:rules": "npm run emu -- \"vitest run tests/rules.test.ts\"",
+    "build:emu": "vite build --mode emu --outDir dist-emu",
+    "test:e2e": "npm run build:emu && npm run emu -- \"node tests/e2e.mjs\""
+  },
+  "dependencies": {
+    "firebase": "^13.5.1"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@fontsource/figtree": "^6.0.0",
+    "@fontsource/playwrite-fr-moderne": "^6.0.0",
+    "firebase-tools": "^15.40.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}
