@@ -1,0 +1,325 @@
+import '@fontsource/figtree/latin-400.css';
+import '@fontsource/figtree/latin-500.css';
+import '@fontsource/figtree/latin-600.css';
+import '@fontsource/figtree/latin-700.css';
+import '@fontsource/playwrite-fr-moderne/latin-400.css';
+import './style.css';
+import * as capture from './capture';
+import { dump, restore } from './backup';
+import { configured, ephemeral, explain, login, logout, start } from './firebase';
+import { asUrl, clean, cleanTag, group, host, KIND, KINDS, label, newId, parse, safe, select, SORT, when, type Kind, type Note, type Sort } from './model';
+import { connect, settle, type Store } from './notes';
+
+const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const pref = { get: (k: string) => { try { return localStorage.getItem('carnet-' + k) || ''; } catch { return ''; } }, set: (k: string, v: string) => { try { localStorage.setItem('carnet-' + k, v); } catch { /* stockage refusé */ } } };
+
+const PATH = {
+  lien: '<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.5 1.5"/><path d="M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.5-1.5"/>',
+  idee: '<path d="M9 18h6M10 21h4M8.5 15A6 6 0 1 1 15.500 15c-.7.6-1 1.200-1 2h-5c0-.8-.3-1.400-1-2z"/>',
+  note: '<path d="M6 3h9l4 4v14H6zM9.500 11h6M9.500 15h6"/>',
+  pin: '<path d="M9 3h6l-1 6 3.500 4h-11L10 9zM12 13v8"/>', edit: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>',
+  bin: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', find: '<circle cx="11" cy="11" r="6.500"/><path d="M16 16l4 4"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>', set: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/>',
+  off: '<path d="M3 9.500a13 13 0 0 1 5-3M13 6a13 13 0 0 1 8 3.500M6.500 13a8 8 0 0 1 4-2M10 16.500a3 3 0 0 1 4 0M4 3l16 18"/>',
+  ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', sync: '<path d="M5 11a7 7 0 0 1 12-4l2 2M19 13a7 7 0 0 1-12 4l-2-2M19 5v4h-4M5 19v-4h4"/>',
+};
+const ic = (k: keyof typeof PATH) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATH[k]}</svg>`;
+
+/* État */
+type Panel = 'capture' | 'edit' | 'settings' | 'import' | 'bye';
+interface Overlay { k: Panel; n?: Note; nt?: string; raw?: string; err?: string }
+const PAGE = 200;
+const S = {
+  notes: new Map<string, Note>(), pending: new Set<string>(), deleting: false, cached: true, loaded: false, fresh: new Set<string>(),
+  q: '', type: '' as Kind | '', tag: '', sort: (Object.hasOwn(SORT, pref.get('sort')) ? pref.get('sort') : 'recent') as Sort, idea: false, max: PAGE,
+  ov: null as Overlay | null, mail: '', store: null as Store | null, relay: false, tags: [] as string[],
+};
+const taken = capture.take();
+let cap = taken.note;
+const win = taken.win && !!cap;
+const theme = (t: string) => { if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; };
+theme(pref.get('theme'));
+
+const root = $('#root'), slot = $('#slot'), tz = $('#tz');
+
+/* Messages */
+let tt = 0;
+function toast(m: string, b?: string, f?: () => void) {
+  clearTimeout(tt);
+  tz.innerHTML = `<div class="toast"><span>${esc(m)}</span>${b ? `<button>${esc(b)}</button>` : ''}</div>`;
+  if (b) $('button', tz).onclick = () => { tz.innerHTML = ''; f!(); };
+  tt = window.setTimeout(() => { tz.innerHTML = ''; }, b ? 7000 : 3500);
+}
+
+/* Écritures */
+const put = (n: Note) => S.store!.put({ ...n, updatedAt: Date.now() });
+const remove = (n: Note) => { S.store!.del(n.id); toast('Note supprimée', 'Annuler', () => S.store!.put(n)); };
+
+/* Écran principal */
+const linkTo = (u: string, t: string) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`;
+const rich = (s: string) => s.split(/(https?:\/\/[^\s<>"]+)/i).map((p, i) => i % 2 && safe(p) ? linkTo(safe(p), p) : esc(p)).join('');
+const card = (n: Note) => `<article class="n${S.fresh.has(n.id) ? ' new' : ''}" data-id="${esc(n.id)}"><div class="m">${ic(n.type)}<span>${esc(when(n, S.sort))}</span></div>
+<div><h3><button data-a="edit" title="Ouvrir et modifier">${esc(label(n))}</button></h3>${n.url ? `<p>${linkTo(n.url, host(n.url))}</p>` : ''}${n.text ? `<p class="cut">${rich(n.text)}</p>` : ''}
+${n.tags.length || S.pending.has(n.id) ? `<div class="tg">${n.tags.map(t => `<button data-a="tag" data-k="${esc(t)}">#${esc(t)}</button>`).join('')}${S.pending.has(n.id) && !navigator.onLine ? '<b>En attente</b>' : ''}</div>` : ''}</div>
+<div class="acts"><button class="ib${n.pinned ? ' on' : ''}" data-a="pin" aria-pressed="${n.pinned}" aria-label="${n.pinned ? 'Désépingler' : 'Épingler'}" title="${n.pinned ? 'Désépingler' : 'Épingler'}">${ic('pin')}</button><button class="ib big" data-a="edit" aria-label="Modifier" title="Modifier">${ic('edit')}</button><button class="ib big" data-a="del" aria-label="Supprimer" title="Supprimer">${ic('bin')}</button></div></article>`;
+
+const shell = () => {
+  root.innerHTML = `<header class="top"><div class="in"><h1 class="logo">Carnet</h1><div class="st" role="status"></div><button class="ib" data-a="settings" aria-label="Réglages">${ic('set')}</button></div></header>
+<form class="cmp in" id="new-form" autocomplete="off"><textarea class="fld" id="new" rows="1" placeholder="Écris une note ou colle un lien" aria-label="Nouvelle note ou lien"></textarea>
+<div class="row"><button type="button" class="chip" data-a="idea" aria-pressed="false">${ic('idee')}Idée</button><small></small><button class="go">Enregistrer</button></div></form>
+<div class="find"><div class="in"><div class="sr"><div class="sb">${ic('find')}<input class="fld" type="search" id="q" placeholder="Rechercher" aria-label="Rechercher"><button class="ib" data-a="clearq" aria-label="Effacer la recherche">${ic('x')}</button></div>
+<div class="sort"><select id="sort" aria-label="Trier par">${Object.entries(SORT).map(([k, l]) => `<option value="${k}"${k === S.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div><div class="chips"></div></div></div>
+<main class="list in"></main>`;
+};
+const hint = () => {
+  const v = $<HTMLTextAreaElement>('#new').value;
+  $('.cmp small').textContent = v.trim() ? 'Sera rangé dans : ' + KINDS[parse(v, S.idea).type] : '#mot = tag';
+};
+function status() {
+  const p = S.pending.size, busy = p || S.deleting;
+  $('.st').innerHTML = !navigator.onLine ? ic('off') + 'Hors connexion' + (p ? `, ${p} en attente` : '')
+    : busy || S.cached ? ic('sync') + 'Synchronisation' : ic('ok') + 'Synchronisé';
+}
+function countTags() {
+  const count = new Map<string, number>();
+  for (const n of S.notes.values()) for (const t of n.tags) count.set(t, (count.get(t) || 0) + 1);
+  S.tags = [...count.keys()].sort((a, b) => count.get(b)! - count.get(a)! || a.localeCompare(b, 'fr'));
+}
+function render() {
+  if (!S.store || S.relay || win) return;
+  const af = document.activeElement as HTMLElement | null;
+  const key = af && root.contains(af) && af.dataset.a ? [af.closest<HTMLElement>('.n')?.dataset.id || '', af.dataset.a, af.dataset.k || ''] : null;
+  status(); hint();
+  $('[data-a=idea]').ariaPressed = String(S.idea);
+  $('[data-a=clearq]').hidden = !S.q;
+  const all = [...S.notes.values()];
+  if (S.tag && !S.tags.includes(S.tag)) S.tag = '';
+  const chips = $('.chips'), left = chips.scrollLeft;
+  chips.innerHTML = [['', 'Tout'], ...Object.entries(KINDS)].map(([k, l]) => `<button class="chip" data-a="type" data-k="${k}" aria-pressed="${S.type === k}">${l} ${k ? all.filter(n => n.type === k).length : all.length}</button>`).join('')
+    + (S.tags.length ? '<hr>' : '') + S.tags.map(t => `<button class="chip" data-a="tag" data-k="${esc(t)}" aria-pressed="${S.tag === t}">#${esc(t)}</button>`).join('');
+  chips.scrollLeft = left;
+  const found = select(all, S);
+  let g = '';
+  $('.list').innerHTML = found.slice(0, S.max).map(n => { const k = group(n, S.sort), h = k !== g ? `<h2>${esc(k)}</h2>` : ''; g = k; return h + card(n); }).join('')
+    + (found.length > S.max ? `<button class="alt" data-a="more">Afficher plus de notes</button>` : '')
+    || (all.length ? `<div class="none"><h3>Aucun résultat</h3><p>Rien ne correspond à cette recherche.</p><button class="alt" data-a="clear">Tout afficher</button></div>`
+      : S.loaded ? `<div class="none"><h3>Carnet vide</h3><p>Écris une première note ou colle un lien juste au-dessus.</p></div>` : `<div class="none"><p>Chargement des notes…</p></div>`);
+  if (key) [...root.querySelectorAll<HTMLElement>('[data-a]')].find(b => (b.closest<HTMLElement>('.n')?.dataset.id || '') === key[0] && b.dataset.a === key[1] && (b.dataset.k || '') === key[2])?.focus({ preventScroll: true });
+}
+const show = () => { S.q = S.type = S.tag = ''; S.max = PAGE; $<HTMLInputElement>('#q').value = ''; };
+
+/* Panneaux */
+const head = (t: string) => `<header><h2>${t}</h2><button type="button" class="ib" data-a="close" aria-label="Fermer">${ic('x')}</button></header>`;
+const seg = (o: [string, string][], cur: string, a: string) => `<div class="seg" role="group">${o.map(([k, l]) => `<button type="button" data-a="${a}" data-k="${k}" aria-pressed="${k === cur}">${l}</button>`).join('')}</div>`;
+const fld = (f: string, l: string, v: string, x = '') => `<label class="l">${l}<input class="fld" id="f-${f}" data-f="${f}" value="${esc(v)}" ${x}></label>`;
+const area = (f: string, l: string, v: string, r: number) => `<label class="l">${l}<textarea class="fld" id="f-${f}" data-f="${f}" rows="${r}">${esc(v)}</textarea></label>`;
+const errBox = () => S.ov!.err ? `<div class="err" role="alert">${esc(S.ov!.err)}</div>` : '';
+const tagsUI = (n: Note) => `<div class="tags"><b>Tags</b><div class="wrap">${[...new Set([...n.tags, ...S.tags.slice(0, 12)])].map(t => `<button type="button" class="chip" data-a="ttag" data-k="${esc(t)}" aria-pressed="${n.tags.includes(t)}">#${esc(t)}</button>`).join('')}</div>
+<div class="row nw"><input class="fld" id="f-nt" data-f="nt" value="${esc(S.ov!.nt || '')}" placeholder="Nouveau tag" aria-label="Nouveau tag"><button type="button" class="alt" data-a="addtag">Ajouter</button></div></div>`;
+const kinds = Object.entries(KIND) as [string, string][];
+const base = () => location.origin + location.pathname;
+const VIEWS: Record<Panel, () => string> = {
+  capture: () => { const n = S.ov!.n!; return `${head('Enregistré')}${navigator.onLine ? '' : '<div class="err">Hors connexion : gardé ici, envoyé dès le retour du réseau.</div>'}${fld('title', 'Titre', n.title)}${n.url ? `<span class="hint">${esc(host(n.url))}</span>` : ''}${area('text', 'Note', n.text, win ? 3 : 2)}${seg(kinds, n.type, 'ntype')}${tagsUI(n)}<footer><button class="alt l" data-a="undoCap">Annuler l’ajout</button><button class="go" data-a="close">Terminé</button></footer>`; },
+  edit: () => { const n = S.ov!.n!; return `${head('Modifier')}${seg(kinds, n.type, 'ntype')}${fld('title', 'Titre', n.title)}${n.type === 'lien' || n.url ? fld('url', 'Lien', n.url, 'inputmode="url"') : ''}${errBox()}${area('text', 'Note', n.text, 4)}${tagsUI(n)}<label class="ck"><input type="checkbox" id="f-pinned" data-f="pinned" ${n.pinned ? 'checked' : ''}><span>Épingler en haut</span></label><footer><button class="alt l" data-a="delEdit">Supprimer</button><button class="alt" data-a="close">Annuler</button><button class="go" data-a="save">Enregistrer</button></footer>`; },
+  settings: () => `${head('Réglages')}<section><h3>Apparence</h3>${seg([['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']], pref.get('theme') || 'auto', 'theme')}</section>
+<section><h3>Sauvegarde</h3><div class="row"><button class="alt" data-a="export">Exporter</button><button class="alt" data-a="import">Importer</button></div></section>
+<section><h3>Installer Carnet</h3><div><details><summary>Sur Android</summary><ol><li>Ouvre cette page dans Chrome.</li><li>Menu ⋮, puis « Ajouter à l’écran d’accueil » et « Installer ».</li><li>Carnet apparaît ensuite dans le menu Partager.</li></ol></details>
+<details><summary>Sur PC</summary><ol><li>Affiche la barre de favoris : Ctrl + Maj + B.</li><li>Fais glisser ce bouton dans la barre :<br><a class="fav" data-a="favinfo" href="${esc(capture.bookmarklet(base()))}">+ Carnet</a></li><li>Clique dessus sur n’importe quelle page pour l’enregistrer.</li></ol><p class="hint">Glisser ne marche pas ? Crée un favori à la main et colle ce code à la place de l’adresse.</p><div class="row bad"><button class="alt" data-a="favcopy">Copier le code du favori</button></div><br></details></div></section>
+<section><h3>Compte</h3><p>${esc(S.mail)}<span class="hint">${ephemeral ? 'Rien n’est gardé sur cet appareil après fermeture.' : 'Une copie des notes est gardée ici pour les lire sans réseau.'}</span></p><div><button class="alt" data-a="logout">Se déconnecter</button></div></section>`,
+  import: () => `${head('Importer')}<p>Choisis un fichier exporté, ou colle son contenu.</p><input type="file" id="file" accept=".json,application/json" aria-label="Fichier de sauvegarde">${area('raw', 'Contenu', S.ov!.raw || '', 6)}${errBox()}<footer><button class="alt" data-a="settings">Retour</button><button class="go" data-a="doimport">Importer</button></footer>`,
+  bye: () => `${head('Se déconnecter ?')}<p>${S.pending.size > 1 ? S.pending.size + ' notes ne sont pas encore synchronisées et seront perdues.' : 'Une modification n’est pas encore synchronisée et sera perdue.'}</p><footer><button class="alt" data-a="close">Rester</button><button class="go" data-a="logoutYes">Se déconnecter</button></footer>`,
+};
+const NAME: Record<Panel, string> = { capture: 'Enregistré', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter' };
+let from: HTMLElement | null = null;
+function draw(first = false) {
+  const f = document.activeElement?.id, top = slot.querySelector('.sh')?.scrollTop || 0;
+  root.inert = !!S.ov;
+  document.body.style.overflow = S.ov ? 'hidden' : '';
+  if (!S.ov) { slot.innerHTML = ''; render(); return; }
+  slot.innerHTML = `<div class="ov${S.ov.k === 'edit' ? '' : ' bot'}"><div class="sh" role="dialog" aria-modal="true" aria-label="${NAME[S.ov.k]}" tabindex="-1">${VIEWS[S.ov.k]()}</div></div>`;
+  const sh = $('.sh', slot);
+  if (first) sh.focus({ preventScroll: true });
+  else { sh.scrollTop = top; ((f && document.getElementById(f)) || sh).focus({ preventScroll: true }); }
+}
+const open = (k: Panel, x: Partial<Overlay> = {}) => { if (!S.ov) from = document.activeElement as HTMLElement; tz.innerHTML = ''; S.ov = { k, ...x }; draw(true); };
+const grabTag = () => { const o = S.ov!, t = cleanTag(o.nt || ''); if (t && !o.n!.tags.includes(t)) o.n!.tags = [t, ...o.n!.tags]; o.nt = ''; };
+
+/* Capture : partage Android et favori PC */
+let saved = '';
+const sig = (n: Note) => JSON.stringify([n.title, n.text, n.type, n.tags]);
+async function closeWindow(m: string) {
+  slot.innerHTML = `<div class="ov"><div class="sh"><h2>${esc(m)}</h2><p>Tu peux fermer cette fenêtre.</p></div></div>`;
+  if (!S.relay) await settle(1500);
+  window.close();
+}
+function openCapture() {
+  const n = cap!; cap = null; saved = sig(n);
+  put(n); capture.done();
+  open('capture', { n: { ...n, tags: [...n.tags] } });
+}
+function close() {
+  const o = S.ov; if (!o) return;
+  if (o.k === 'capture') {
+    grabTag();
+    if (sig(o.n!) !== saved) put({ ...o.n!, pinned: S.notes.get(o.n!.id)?.pinned || false });
+    if (win) { void closeWindow('Rangé dans Carnet'); return; }
+    toast('Rangé dans Carnet');
+  }
+  S.ov = null; draw();
+  if (from?.isConnected) from.focus({ preventScroll: true });
+}
+
+/* Actions */
+const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
+  settings: () => open('settings'), import: () => open('import'), close: () => close(),
+  idea: () => { S.idea = !S.idea; render(); },
+  type: b => { S.type = b.dataset.k as Kind; S.max = PAGE; render(); },
+  tag: b => { const t = b.dataset.k!, inNote = !!b.closest('.n'); S.tag = !inNote && S.tag === t ? '' : t; S.max = PAGE; render(); if (inNote) { scrollTo({ top: 0 }); root.querySelector('.chips [data-a=tag][aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); } },
+  clearq: () => { S.q = ''; const i = $<HTMLInputElement>('#q'); i.value = ''; render(); i.focus(); },
+  clear: () => { show(); render(); }, more: () => { S.max += PAGE; render(); },
+  pin: (_, n) => { put({ ...n!, pinned: !n!.pinned }); toast(n!.pinned ? 'Note désépinglée' : 'Note épinglée en haut'); },
+  del: (_, n) => remove(n!), edit: (_, n) => open('edit', { n: { ...n!, tags: [...n!.tags] } }),
+  ntype: b => { S.ov!.n!.type = b.dataset.k as Kind; draw(); },
+  ttag: b => { const n = S.ov!.n!, t = b.dataset.k!; n.tags = n.tags.includes(t) ? n.tags.filter(x => x !== t) : [...n.tags, t]; draw(); },
+  addtag: () => { grabTag(); draw(); },
+  save: () => {
+    grabTag(); const o = S.ov!, n = o.n!, u = n.url.trim(); o.err = '';
+    if (u || n.type === 'lien') { const k = asUrl(u); if (!k) { o.err = u ? 'Ce lien n’est pas valide.' : 'Ajoute une adresse, ou choisis Idée ou Note.'; return draw(); } n.url = k; }
+    if (!n.title.trim() && !n.text.trim() && !n.url) { o.err = 'Écris au moins un titre ou une note.'; return draw(); }
+    put(n); close(); toast('Modifications enregistrées');
+  },
+  delEdit: () => { const n = S.notes.get(S.ov!.n!.id) || S.ov!.n!; S.ov = null; draw(); remove(n); },
+  undoCap: () => { S.store!.del(S.ov!.n!.id); if (win) { void closeWindow('Ajout annulé'); return; } S.ov = null; draw(); toast('Ajout annulé'); },
+  theme: b => { const t = b.dataset.k!; pref.set('theme', t === 'auto' ? '' : t); theme(t); draw(); },
+  export: () => {
+    const d = new Date(), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([dump([...S.notes.values()])], { type: 'application/json' }));
+    a.download = `carnet-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast(S.notes.size > 1 ? S.notes.size + ' notes exportées' : S.notes.size + ' note exportée');
+  },
+  doimport: () => {
+    let list: Note[]; try { list = restore(S.ov!.raw || ''); } catch (e) { S.ov!.err = (e as Error).message; return draw(); }
+    for (const n of list) S.store!.put(n);
+    close(); toast(list.length > 1 ? list.length + ' notes importées' : '1 note importée');
+  },
+  favinfo: () => toast('Fais glisser ce bouton dans ta barre de favoris'),
+  favcopy: () => navigator.clipboard.writeText(capture.bookmarklet(base())).then(() => toast('Code copié'), () => toast('Copie refusée par le navigateur')),
+  logout: () => S.pending.size || S.deleting ? open('bye') : void bye(), logoutYes: () => void bye(),
+};
+async function bye() {
+  slot.innerHTML = ''; S.ov = null; root.innerHTML = '<div class="login"><p>Déconnexion…</p></div>'; root.inert = false;
+  leaving = true; conn?.stop();
+  try { await logout(); } finally { channel?.postMessage({ k: 'bye' }); location.reload(); }
+}
+
+document.addEventListener('click', e => {
+  const t = e.target as HTMLElement;
+  if (t.classList.contains('ov') && !win) return close();
+  const b = t.closest<HTMLElement>('[data-a]'); if (!b) return;
+  if (b instanceof HTMLAnchorElement) e.preventDefault();
+  const id = b.closest<HTMLElement>('.n')?.dataset.id, n = id ? S.notes.get(id) : undefined;
+  if (id && !n) return;
+  A[b.dataset.a!](b, n);
+});
+const grow = (t: HTMLTextAreaElement) => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 3, 180) + 'px'; };
+document.addEventListener('input', e => {
+  const t = e.target as HTMLInputElement;
+  if (t.id === 'new') { grow(e.target as HTMLTextAreaElement); hint(); }
+  else if (t.id === 'q') { S.q = t.value; S.max = PAGE; render(); }
+  else if (t.dataset.f && S.ov) {
+    const f = t.dataset.f;
+    if (f === 'nt' || f === 'raw') S.ov[f] = t.value;
+    else if (f === 'pinned') S.ov.n!.pinned = t.checked;
+    else S.ov.n![f as 'title' | 'text' | 'url'] = t.value;
+  }
+});
+document.addEventListener('change', e => {
+  const t = e.target as HTMLInputElement;
+  if (t.id === 'sort') { S.sort = t.value as Sort; pref.set('sort', S.sort); S.max = PAGE; render(); }
+  else if (t.id === 'file' && t.files?.[0]) void t.files[0].text().then(x => { if (S.ov?.k === 'import') { S.ov.raw = x; S.ov.err = ''; draw(); } });
+});
+document.addEventListener('keydown', e => {
+  const t = e.target as HTMLInputElement;
+  if (e.key === 'Escape' && S.ov) return close();
+  if (e.key !== 'Enter' || e.isComposing) return;
+  if (t.id === 'new' && !e.shiftKey && matchMedia('(hover:hover)').matches) { e.preventDefault(); t.form!.requestSubmit(); }
+  if (t.id === 'f-nt') { e.preventDefault(); A.addtag(t); }
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  if ((e.target as HTMLElement).id === 'login-form') return void signIn();
+  const t = $<HTMLTextAreaElement>('#new'), n = parse(t.value, S.idea);
+  if (!n.title && !n.text && !n.url) { toast(n.tags.length ? 'Ajoute un texte avec le tag' : 'Écris d’abord une note ou colle un lien'); return t.focus(); }
+  t.value = ''; grow(t); S.idea = false; show();
+  put({ ...n, id: newId(), pinned: false, createdAt: Date.now(), updatedAt: 0 });
+  toast({ lien: 'Lien enregistré', idee: 'Idée enregistrée', note: 'Note enregistrée' }[n.type] + (navigator.onLine ? '' : ', envoi au retour du réseau'));
+});
+for (const ev of ['online', 'offline']) addEventListener(ev, () => { if (S.loaded) render(); });
+
+/* Connexion */
+function loginScreen(err = '') {
+  root.innerHTML = `<div class="login"><form id="login-form"><h1 class="logo">Carnet</h1>${cap ? `<div class="err">« ${esc(label(cap))} » sera enregistré dès que tu es connecté.</div>` : ''}<div class="err" id="login-err" role="alert" ${err ? '' : 'hidden'}>${esc(err)}</div>
+<label class="l">E-mail<input class="fld" id="mail" type="email" autocomplete="username" required></label><label class="l">Mot de passe<input class="fld" id="pw" type="password" autocomplete="current-password" required></label>
+<label class="ck"><input type="checkbox" id="eph"><span>Ne rien garder sur cet appareil<span class="hint">Pour un PC partagé ou professionnel. Il faudra se reconnecter à chaque ouverture.</span></span></label><button class="go">Se connecter</button></form></div>`;
+}
+async function signIn() {
+  const b = $<HTMLButtonElement>('.login .go'), er = $('#login-err');
+  b.disabled = true; er.hidden = true;
+  try { await login($<HTMLInputElement>('#mail').value.trim(), $<HTMLInputElement>('#pw').value, $<HTMLInputElement>('#eph').checked); }
+  catch (e) { er.textContent = explain(e); er.hidden = false; b.disabled = false; }
+}
+const failure = (e: any) => toast(e?.code === 'permission-denied' ? 'Accès refusé par la base : vérifie l’UID dans les règles Firestore.' : `Erreur de la base (${e?.code || e}).`);
+
+/* Avec « Ne rien garder », la fenêtre du favori n'a pas la session :
+   elle confie la note à un onglet Carnet déjà ouvert. */
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('carnet') : null;
+let onAck: ((tags: string[]) => void) | null = null;
+channel?.addEventListener('message', ({ data: m }) => {
+  if (m?.k === 'bye') { if (conn) location.reload(); return; }
+  if (m?.k === 'ack' && cap && m.id === cap.id) return onAck?.(Array.isArray(m.tags) ? m.tags.map((t: unknown) => cleanTag(String(t))) : []);
+  if (!conn || win || typeof m?.id !== 'string' || !/^[a-z0-9]{10,40}$/.test(m.id)) return;
+  if (m.k === 'put') { const n = clean(m.id, m.n); if (n) { conn.store.put(n); channel.postMessage({ k: 'ack', id: n.id, tags: S.tags.slice(0, 12) }); toast('Ajouté depuis le favori'); } }
+  if (m.k === 'del') { conn.store.del(m.id); toast('Ajout annulé'); }
+});
+const ask = () => new Promise<boolean>(r => {
+  if (!channel || !cap) return r(false);
+  const t = setTimeout(() => { onAck = null; r(false); }, 800);
+  onAck = tags => { clearTimeout(t); onAck = null; S.tags = tags; r(true); };
+  channel.postMessage({ k: 'put', id: cap.id, n: cap });
+});
+
+let conn: ReturnType<typeof connect> | null = null, leaving = false;
+if (win) document.body.classList.add('win');
+if (!configured) {
+  root.innerHTML = '<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Configuration à compléter : ajoute les valeurs Firebase dans <b>src/config.ts</b>.</p></div></div>';
+} else void start(async user => {
+  if (leaving) return;
+  if (!user) {
+    if (conn) return location.reload();
+    if (win && await ask()) {
+      S.relay = true;
+      S.store = { put: n => channel!.postMessage({ k: 'put', id: n.id, n }), del: id => channel!.postMessage({ k: 'del', id }) };
+      saved = sig(cap!); const n = cap!; cap = null; capture.done();
+      open('capture', { n: { ...n, tags: [...n.tags] } });
+      return;
+    }
+    return loginScreen();
+  }
+  if (conn) return;
+  S.mail = user.email || '';
+  if (!ephemeral) void navigator.storage?.persist?.();
+  if (win) root.innerHTML = ''; else shell();
+  conn = connect(user.uid, v => {
+    S.notes = v.notes; S.pending = v.pending; S.deleting = v.deleting; S.cached = v.cached; S.loaded = S.loaded || !v.cached || v.notes.size > 0 || !navigator.onLine;
+    for (const id of v.arrived) { S.fresh.add(id); setTimeout(() => S.fresh.delete(id), 2400); }
+    const none = !S.tags.length;
+    countTags();
+    // Au démarrage par un partage, le panneau s'ouvre avant l'arrivée des tags connus.
+    if (none && S.tags.length && S.ov?.k === 'capture') draw();
+    render();
+  }, failure);
+  S.store = conn.store;
+  if (cap) openCapture(); else render();
+});
