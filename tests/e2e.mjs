@@ -83,6 +83,23 @@ try {
   await pc.setInputFiles('#file', { name: 's.json', mimeType: 'application/json', buffer: Buffer.from(json) }); await pc.waitForFunction(() => document.querySelector('#f-raw').value.length > 50); await pc.click('[data-a=doimport]'); await synced(pc);
   ok('réimport sans doublon', await pc.locator('.n').count() === total); await shot(pc, 'pc');
 
+  // Tags et arborescence
+  const heads = p => p.locator('.list h2').allInnerTexts(), rows = async p => (await p.locator('.bt').allInnerTexts()).map(t => t.replace(/\s+/g, ' ')).join(', ');
+  await pc.selectOption('#sort', 'tag'); ok('liste groupée par tag', (await heads(pc)).join() === '#bois-clair,#cuisine,#maison,Sans tag' && await card(pc, 'Étagère').count() === 2); await shot(pc, 'par-tag');
+  await pc.click('[data-a=view][data-k=tree]'); ok('arbre replié', await rows(pc) === 'bois-clair 1, cuisine 2, maison 1, Sans tag 3' && await pc.locator('.n').count() === 0);
+  await pc.click('.br [data-a=retag][data-k=bois-clair]'); await pc.fill('#f-nt', 'cuisine'); ok('réunion signalée', await pc.locator('#merge').isVisible());
+  await pc.fill('#f-nt', 'Maison/Bois Clair'); ok('déplacement sans réunion', await pc.locator('#merge').isHidden()); await shot(pc, 'renommer'); await pc.press('#f-nt', 'Enter');
+  ok('tag déplacé sur le téléphone', await seen(card(ph, 'Étagère').filter({ hasText: '#maison/bois-clair' }))); ok('branche dépliée après déplacement', await seen(pc.locator('.sub .bt', { hasText: 'bois-clair' })));
+  await pc.click('.toast button'); ok('déplacement annulé partout', await seen(card(ph, 'Étagère').locator('[data-k="bois-clair"]')) && await seen(pc.locator('.list > .br', { hasText: 'bois-clair' })));
+  await pc.fill('#new', 'Tarte aux pommes #cuisine/desserts'); await pc.press('#new', 'Enter'); ok('note ajoutée visible dans l’arbre', await seen(card(pc, 'Tarte')) && (await rows(pc)).startsWith('bois-clair 1, cuisine 3, desserts 1')); await seen(card(ph, 'Tarte'));
+  await ph.click('.chips [data-k=cuisine]'); ok('filtre parent avec ses sous-tags', await ph.locator('.n').count() === 3); await shot(ph, 'filtre'); await ph.click('.chips [data-k=cuisine]');
+  await pc.fill('#q', 'etagere'); ok('la recherche déplie l’arbre', await card(pc, 'Étagère').count() === 2); await pc.click('.bt[data-k=maison]'); ok('repli pendant la recherche', await card(pc, 'Étagère').count() === 1); await pc.click('[data-a=clearq]');
+  await pc.click('.bt[data-k=maison]'); await shot(pc, 'arbre'); await card(pc, 'Tarte').locator('[data-a=pin]').click(); ok('le focus reste sur la note', await seen(card(pc, 'Tarte').locator('[data-a=pin][aria-pressed=true]:focus')));
+  await ph.click('[data-a=view][data-k=tree]'); for (const k of ['cuisine', 'cuisine/desserts', '']) await ph.click(`.bt[data-k="${k}"]`); await shot(ph, 'arbre-tel'); ok('arbre sans débordement', await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await ph.emulateMedia({ colorScheme: 'dark' }); await shot(ph, 'arbre-tel-sombre'); await ph.emulateMedia({ colorScheme: 'light' }); await ph.click('[data-a=view][data-k=list]');
+  await card(pc, 'Tarte').locator('[data-a=del]').click(); await gone(card(ph, 'Tarte')); await synced(pc); await pc.reload(); ok('vue gardée, branches repliées', await seen(pc.locator('.bt')) && await pc.locator('.n').count() === 0);
+  ok('aucun nom de tag gardé dans les préférences', !/cuisine|maison/.test(await pc.evaluate(() => JSON.stringify(localStorage)))); await pc.click('[data-a=view][data-k=list]'); await pc.selectOption('#sort', 'title');
+
   // Ne rien garder
   const PRO = await ctx({ viewport: { width: 1000, height: 700 } }), pro = await PRO.newPage(); await pro.goto(URL_); await login(pro, true); ok('PC pro : notes visibles', await seen(card(pro, 'Ma vidéo')));
   const web2 = await PRO.newPage(); await web2.route('http://page.test/**', r => r.fulfill({ contentType: 'text/html', body: '<title>Vue au bureau</title>x' })); await web2.goto('http://page.test/');
