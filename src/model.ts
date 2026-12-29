@@ -5,7 +5,7 @@ export interface Note {
 }
 export const KIND: Record<Kind, string> = { lien: 'Lien', idee: 'Idée', note: 'Note' };
 export const KINDS: Record<Kind, string> = { lien: 'Liens', idee: 'Idées', note: 'Notes' };
-export const SORT = { recent: 'Récentes', old: 'Anciennes', edited: 'Modifiées', title: 'Titre A–Z', type: 'Type', site: 'Site' };
+export const SORT = { recent: 'Récentes', old: 'Anciennes', edited: 'Modifiées', title: 'Titre A–Z', type: 'Type', site: 'Site', tag: 'Tag' };
 export type Sort = keyof typeof SORT;
 
 export const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => b.toString(36).padStart(2, '0')).join('');
@@ -17,12 +17,17 @@ export const asUrl = (s: string) => /^https?:\/\/\S+$/i.test(s) ? safe(s)
   : /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(s) ? safe('https://' + s) : '';
 
 export const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
-export const cleanTag = (s: string) => s.trim().replace(/^#+/, '').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').toLowerCase();
+/** « / » sépare un tag de son sous-tag : cuisine/desserts. */
+export const cleanTag = (s: string) => s.trim().replace(/^#+/, '').split('/').map(p => p.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '')).filter(Boolean).join('/').toLowerCase();
+/** Vrai pour le tag lui-même et tous ses sous-tags. */
+export const under = (t: string, tag: string) => t === tag || t.startsWith(tag + '/');
+/** cuisine/desserts → cuisine, cuisine/desserts. */
+export const lineage = (t: string) => t.split('/').map((_, i, a) => a.slice(0, i + 1).join('/'));
 
 /** Lit la saisie : une adresse seule devient un lien, #mot devient un tag. */
 export function parse(raw: string, idea: boolean) {
   const tags: string[] = [];
-  const s = raw.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (_, a: string, t: string) => {
+  const s = raw.replace(/(^|\s)#([\p{L}\p{N}_-]+(?:\/[\p{L}\p{N}_-]+)*)/gu, (_, a: string, t: string) => {
     t = t.toLowerCase(); if (!tags.includes(t)) tags.push(t); return a;
   }).trim();
   const url = asUrl(s);
@@ -59,13 +64,49 @@ const CMP: Record<Sort, (a: Note, b: Note) => number> = {
   title: (a, b) => alpha(label(a), label(b)),
   type: (a, b) => order.indexOf(a.type) - order.indexOf(b.type) || recent(a, b),
   site: (a, b) => +!host(a.url) - +!host(b.url) || alpha(host(a.url), host(b.url)) || recent(a, b),
+  tag: recent, // les sections viennent de byTag
 };
 export function select(all: Note[], f: Filter) {
   const words = norm(f.q).split(/\s+/).filter(Boolean);
-  return all.filter(n => (!f.type || n.type === f.type) && (!f.tag || n.tags.includes(f.tag))
+  return all.filter(n => (!f.type || n.type === f.type) && (!f.tag || n.tags.some(t => under(t, f.tag)))
     && (!words.length || (h => words.every(w => h.includes(w)))(norm([n.title, n.text, n.url, ...n.tags.map(t => '#' + t)].join(' ')))))
     .sort((a, b) => +b.pinned - +a.pinned || CMP[f.sort](a, b));
 }
+
+/* Tags imbriqués */
+export interface Branch { path: string; name: string; notes: Note[]; kids: Branch[]; /** Notes de la branche et de ses sous-tags, chacune comptée une fois. */ count: number }
+/** Range les notes par tag, dans l'ordre reçu. Le chemin vide regroupe celles qui n'en ont pas. */
+export function tree(notes: Note[]): Branch[] {
+  const make = (path: string): Branch => ({ path, name: path.split('/').pop()!, notes: [], kids: [], count: 0 });
+  const top = make(''), none = make(''), all = new Map<string, Branch>();
+  for (const n of notes) {
+    if (!n.tags.length) { none.notes.push(n); none.count++; continue; }
+    const seen = new Set<string>();
+    for (const t of n.tags) {
+      let up = top;
+      for (const p of lineage(t)) {
+        let b = all.get(p);
+        if (!b) { all.set(p, b = make(p)); up.kids.push(b); }
+        if (!seen.has(p)) { seen.add(p); b.count++; }
+        up = b;
+      }
+      up.notes.push(n);
+    }
+  }
+  for (const b of [top, ...all.values()]) b.kids.sort((x, y) => alpha(x.name, y.name));
+  return none.count ? [...top.kids, none] : top.kids;
+}
+/** L'arbre mis à plat : une section par tag qui porte des notes, limitée au tag filtré. */
+export function byTag(notes: Note[], tag = ''): Branch[] {
+  const flat = (l: Branch[]): Branch[] => l.flatMap(b => [b, ...flat(b.kids)]);
+  return flat(tree(notes)).filter(b => b.notes.length && (!tag || under(b.path, tag)));
+}
+/** Renomme ou déplace un tag et ses sous-tags. Rend seulement les notes changées. */
+export const retag = (notes: Note[], from: string, to: string) => notes.filter(n => n.tags.some(t => under(t, from)))
+  .map(n => ({ ...n, tags: [...new Set(n.tags.map(t => under(t, from) ? to + t.slice(from.length) : t))] }));
+/** Vrai si le nouveau nom est déjà pris par d'autres tags : les deux seraient réunis. */
+export const merges = (notes: Note[], from: string, to: string) => !!to && notes.some(n => n.tags.some(t => under(t, to) && !under(t, from)));
+
 export function group(n: Note, sort: Sort, now = new Date()) {
   if (n.pinned) return 'Épinglé';
   if (sort === 'title') return 'De A à Z';
