@@ -111,7 +111,8 @@ try {
   const premier = p => p.locator('.n h3').first().innerText(), fiche = async (p, t, d) => { await card(p, t).first().locator('h3 button').click(); if (d === '') await p.click('[data-a=noexp]'); else await p.fill('#f-expires', d); await p.click('[data-a=save]'); };
   await pc.fill('#new', 'Yaourts #cuisine'); await pc.click('[data-a=dated]'); await pc.fill('#new-exp', jour(-1)); await shot(pc, 'expiration-saisie'); await pc.click('.cmp .go');
   const rouge = p => card(p, 'Yaourts').first().locator('h3 button').evaluate(e => getComputedStyle(e).color);
-  ok('date passée : en alerte et en tête partout, malgré le tri', await seen(ph.locator('.n.due', { hasText: 'Yaourts' })) && await premier(ph) === 'Yaourts' && await premier(pc) === 'Yaourts' && await pc.inputValue('#sort') === 'title' && await rouge(pc) === 'rgb(179, 38, 30)');
+  // Juste après l'import, l'affichage du PC peut encore être différé (salve d'avis, voir notes.ts) : l'attendre aussi.
+  ok('date passée : en alerte et en tête partout, malgré le tri', await seen(ph.locator('.n.due', { hasText: 'Yaourts' })) && await seen(pc.locator('.n.due', { hasText: 'Yaourts' })) && await premier(ph) === 'Yaourts' && await premier(pc) === 'Yaourts' && await pc.inputValue('#sort') === 'title' && await rouge(pc) === 'rgb(179, 38, 30)');
   ok('la saisie suivante repart sans date', await pc.locator('#new-exp-row').isHidden() && await pc.inputValue('#new-exp') === ''); await shot(pc, 'expiration-pc'); await shot(ph, 'expiration-tel');
   await ph.emulateMedia({ colorScheme: 'dark' }); await shot(ph, 'expiration-tel-sombre'); await ph.emulateMedia({ colorScheme: 'light' });
   await ph.click('[data-a=dated]'); await shot(ph, 'expiration-saisie-tel'); ok('saisie avec date sans débordement', await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await ph.click('[data-a=dated]');
