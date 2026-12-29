@@ -41,7 +41,14 @@ try {
   await card(pc, 'Étagère').locator('.acts [data-a=edit]').click(); await pc.fill('#f-title', 'Étagère murale'); await pc.fill('#f-nt', 'Bois Clair'); await pc.click('[data-a=save]');
   ok('modification et tag synchronisés', await seen(card(ph, 'Étagère murale').filter({ hasText: '#bois-clair' })));
   await card(pc, 'exemple.org').locator('[data-a=pin]').click(); ok('épingle synchronisée', await seen(ph.locator('h2', { hasText: 'Épinglé' })));
-  await card(pc, 'Étagère').locator('[data-a=del]').click(); ok('suppression synchronisée', await gone(card(ph, 'Étagère')));
+  await card(pc, 'Étagère').locator('[data-a=del]').click(); ok('suppression : confirmation demandée', await seen(pc.locator('.mini .sh', { hasText: 'Étagère murale' }))); await shot(pc, 'supprimer');
+  await pc.emulateMedia({ colorScheme: 'dark' }); await shot(pc, 'supprimer-sombre'); await pc.emulateMedia({ colorScheme: 'light' });
+  await pc.click('.mini [data-a=close].alt'); ok('suppression refusée : note gardée', await pc.locator('.sh').count() === 0 && await card(pc, 'Étagère').count() === 1);
+  await card(ph, 'Étagère').locator('h3 button').click(); await ph.fill('#f-text', 'saisie en cours'); await ph.click('[data-a=delEdit]'); await seen(ph.locator('.mini')); await shot(ph, 'supprimer-tel');
+  await ph.emulateMedia({ colorScheme: 'dark' }); await shot(ph, 'supprimer-tel-sombre'); await ph.emulateMedia({ colorScheme: 'light' });
+  await ph.click('.mini .alt'); ok('refus depuis « Modifier » : saisie gardée', await ph.inputValue('#f-text') === 'saisie en cours');
+  await ph.click('[data-a=delEdit]'); await ph.click('[data-a=delYes]'); ok('suppression depuis « Modifier »', await gone(card(pc, 'Étagère'))); await ph.click('.toast button'); ok('annulation depuis le téléphone', await seen(card(pc, 'Étagère')));
+  await card(pc, 'Étagère').locator('[data-a=del]').click(); await pc.click('[data-a=delYes]'); ok('suppression synchronisée', await gone(card(ph, 'Étagère')));
   await pc.click('.toast button'); ok('annulation synchronisée', await seen(card(ph, 'Étagère')));
   await pc.reload(); ok('session et tri gardés au rechargement', await seen(card(pc, 'Étagère')) && await pc.inputValue('#sort') === 'title');
 
@@ -96,7 +103,7 @@ try {
   await pc.click('.bt[data-k=maison]'); await shot(pc, 'arbre'); await card(pc, 'Tarte').locator('[data-a=pin]').click(); ok('le focus reste sur la note', await seen(card(pc, 'Tarte').locator('[data-a=pin][aria-pressed=true]:focus')));
   await ph.click('[data-a=view][data-k=tree]'); for (const k of ['cuisine', 'cuisine/desserts', '']) await ph.click(`.bt[data-k="${k}"]`); await shot(ph, 'arbre-tel'); ok('arbre sans débordement', await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await ph.emulateMedia({ colorScheme: 'dark' }); await shot(ph, 'arbre-tel-sombre'); await ph.emulateMedia({ colorScheme: 'light' }); await ph.click('[data-a=view][data-k=list]');
-  await card(pc, 'Tarte').locator('[data-a=del]').click(); await gone(card(ph, 'Tarte')); await synced(pc); await pc.reload(); ok('vue gardée, branches repliées', await seen(pc.locator('.bt')) && await pc.locator('.n').count() === 0);
+  await card(pc, 'Tarte').locator('[data-a=del]').click(); await pc.click('[data-a=delYes]'); await gone(card(ph, 'Tarte')); await synced(pc); await pc.reload(); ok('vue gardée, branches repliées', await seen(pc.locator('.bt')) && await pc.locator('.n').count() === 0);
   ok('aucun nom de tag gardé dans les préférences', !/cuisine|maison/.test(await pc.evaluate(() => JSON.stringify(localStorage)))); await pc.click('[data-a=view][data-k=list]'); await pc.selectOption('#sort', 'title');
 
   // Ne rien garder

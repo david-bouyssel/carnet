@@ -29,8 +29,8 @@ const PATH = {
 const ic = (k: keyof typeof PATH) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATH[k]}</svg>`;
 
 /* État */
-type Panel = 'capture' | 'edit' | 'settings' | 'import' | 'bye' | 'retag';
-interface Overlay { k: Panel; n?: Note; tag?: string; nt?: string; raw?: string; err?: string }
+type Panel = 'capture' | 'edit' | 'settings' | 'import' | 'bye' | 'retag' | 'del';
+interface Overlay { k: Panel; n?: Note; back?: Overlay; tag?: string; nt?: string; raw?: string; err?: string }
 const PAGE = 200;
 const S = {
   notes: new Map<string, Note>(), pending: new Set<string>(), deleting: false, cached: true, loaded: false, fresh: new Set<string>(),
@@ -178,16 +178,17 @@ const VIEWS: Record<Panel, () => string> = {
 <section><h3>Compte</h3><p>${esc(S.mail)}<span class="hint">${ephemeral ? 'Rien n’est gardé sur cet appareil après fermeture.' : 'Une copie des notes est gardée ici pour les lire sans réseau.'}</span></p><div><button class="alt" data-a="logout">Se déconnecter</button></div></section>`,
   import: () => `${head('Importer')}<p>Choisis un fichier exporté, ou colle son contenu.</p><input type="file" id="file" accept=".json,application/json" aria-label="Fichier de sauvegarde">${area('raw', 'Contenu', S.ov!.raw || '', 6)}${errBox()}<footer><button class="alt" data-a="settings">Retour</button><button class="go" data-a="doimport">Importer</button></footer>`,
   bye: () => `${head('Se déconnecter ?')}<p>${S.pending.size > 1 ? S.pending.size + ' notes ne sont pas encore synchronisées et seront perdues.' : 'Une modification n’est pas encore synchronisée et sera perdue.'}</p><footer><button class="alt" data-a="close">Rester</button><button class="go" data-a="logoutYes">Se déconnecter</button></footer>`,
+  del: () => `${head('Supprimer cette note ?')}<p class="cut">« ${esc(label(S.ov!.n!))} »</p><span class="hint">Tu pourras encore annuler pendant quelques secondes.</span><footer><button class="alt" data-a="close">Annuler</button><button class="go" data-a="delYes">Supprimer</button></footer>`,
   retag: () => { const all = [...S.notes.values()], from = S.ov!.tag!, c = retag(all, from, from).length, sub = S.tags.some(t => t !== from && under(t, from)); return `${head('Renommer ou déplacer')}<p>#${esc(from)}<span class="hint">${c > 1 ? c + ' notes concernées' : '1 note concernée'}${sub ? ', sous-tags compris' : ''}.</span></p>${fld('nt', 'Nouveau nom', S.ov!.nt || '', 'autocapitalize="none" autocomplete="off" aria-describedby="retag-hint"')}<span class="hint" id="retag-hint">Pour le ranger dans un autre tag, écris par exemple autre-tag/${esc(from.split('/').pop())}.</span>${errBox()}<div class="err" id="merge" role="status" ${merges(all, from, cleanTag(S.ov!.nt || '')) ? '' : 'hidden'}>Ce tag existe déjà : les deux seront réunis.</div><footer><button class="alt" data-a="close">Annuler</button><button class="go" data-a="doretag">Renommer</button></footer>`; },
 };
-const NAME: Record<Panel, string> = { retag: 'Renommer ou déplacer', capture: 'Ajouter à Carnet', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter' };
+const NAME: Record<Panel, string> = { retag: 'Renommer ou déplacer', capture: 'Ajouter à Carnet', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter', del: 'Supprimer cette note ?' };
 let from: HTMLElement | null = null;
 function draw(first = false) {
   const f = document.activeElement?.id, top = slot.querySelector('.sh')?.scrollTop || 0;
   root.inert = up.inert = !!S.ov;
   document.body.style.overflow = S.ov ? 'hidden' : '';
   if (!S.ov) { slot.innerHTML = ''; render(); return; }
-  slot.innerHTML = `<div class="ov${S.ov.k === 'edit' ? '' : ' bot'}"><div class="sh" role="dialog" aria-modal="true" aria-label="${NAME[S.ov.k]}" tabindex="-1">${VIEWS[S.ov.k]()}</div></div>`;
+  slot.innerHTML = `<div class="ov${S.ov.k === 'edit' ? '' : S.ov.k === 'del' ? ' mini' : ' bot'}"><div class="sh" role="dialog" aria-modal="true" aria-label="${NAME[S.ov.k]}" tabindex="-1">${VIEWS[S.ov.k]()}</div></div>`;
   const sh = $('.sh', slot);
   if (first) sh.focus({ preventScroll: true });
   else { sh.scrollTop = top; ((f && document.getElementById(f)) || sh).focus({ preventScroll: true }); }
@@ -217,6 +218,7 @@ async function keep() {
 }
 function close() {
   const o = S.ov; if (!o) return;
+  if (o.back) { S.ov = o.back; return draw(true); } // retour à la note en cours de modification, saisie comprise
   if (o.k === 'capture') {
     capture.done();
     if (win) { void closeWindow('Ajout annulé'); return; }
@@ -254,7 +256,7 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
   clearq: () => { S.q = ''; S.shut.clear(); const i = $<HTMLInputElement>('#q'); i.value = ''; render(); i.focus(); },
   clear: () => { show(); render(); }, more: () => { S.max += PAGE; render(); },
   pin: (_, n) => { put({ ...n!, pinned: !n!.pinned }); toast(n!.pinned ? 'Note désépinglée' : 'Note épinglée en haut'); },
-  del: (_, n) => remove(n!), edit: (_, n) => open('edit', { n: { ...n!, tags: [...n!.tags] } }),
+  del: (_, n) => open('del', { n }), edit: (_, n) => open('edit', { n: { ...n!, tags: [...n!.tags] } }),
   ntype: b => { S.ov!.n!.type = b.dataset.k as Kind; draw(); },
   ttag: b => { const n = S.ov!.n!, t = b.dataset.k!; n.tags = n.tags.includes(t) ? n.tags.filter(x => x !== t) : [...n.tags, t]; draw(); },
   addtag: () => { grabTag(); draw(); },
@@ -264,7 +266,8 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
     if (!n.title.trim() && !n.text.trim() && !n.url) { o.err = 'Écris au moins un titre ou une note.'; return draw(); }
     put(n); close(); toast('Modifications enregistrées');
   },
-  delEdit: () => { const n = S.notes.get(S.ov!.n!.id) || S.ov!.n!; S.ov = null; draw(); remove(n); },
+  delEdit: () => { const back = S.ov!; open('del', { n: S.notes.get(back.n!.id) || back.n!, back }); },
+  delYes: () => { const n = S.notes.get(S.ov!.n!.id) || S.ov!.n!; S.ov = null; draw(); remove(n); },
   keep: () => void keep(),
   theme: b => { const t = b.dataset.k!; pref.set('theme', t === 'auto' ? '' : t); theme(t); draw(); },
   export: () => {
