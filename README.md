@@ -37,7 +37,7 @@ Réglages → Exporter télécharge un fichier JSON. Réglages → Importer le r
 
 ## Développer
 
-Node 22 ; Java 21 pour les émulateurs Firebase ; Playwright installé sur la machine pour le bout en bout.
+Node 22 ; Java 25 pour les émulateurs Firebase ; Playwright installé sur la machine pour le bout en bout.
 
 ```bash
 npm ci
