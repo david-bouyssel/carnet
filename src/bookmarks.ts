@@ -10,7 +10,16 @@ const decode = (s: string) => s.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|(\w{1,8
   const c = dec ? +dec : parseInt(hex, 16);
   return c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : all;
 });
-const plain = (s: string) => decode(s.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
+const stripTags = (s: string) => {
+  let prev: string;
+  let cur = s;
+  do {
+    prev = cur;
+    cur = cur.replace(/<[^>]*>/g, '');
+  } while (cur !== prev);
+  return cur;
+};
+const plain = (s: string) => decode(stripTags(s)).replace(/\s+/g, ' ').trim();
 function attrs(s: string) {
   const out: Record<string, string> = {};
   for (const [, k, a, b, c] of s.matchAll(/([\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) out[k.toLowerCase()] ??= decode(a ?? b ?? c ?? '');
