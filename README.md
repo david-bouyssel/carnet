@@ -37,7 +37,7 @@ Réglages → Exporter télécharge un fichier JSON. Réglages → Importer le r
 
 ## Développer
 
-Node 22 ; Java 25 pour les émulateurs Firebase ; Playwright installé sur la machine pour le bout en bout.
+Node 22 ; Java 25 pour les émulateurs Firebase ; `npx playwright install chromium` une fois pour le bout en bout.
 
 ```bash
 npm ci
@@ -47,4 +47,4 @@ npm run test:e2e    # parcours complet, deux navigateurs
 npm run build
 ```
 
-Chaque push sur `main` publie le site (`.github/workflows/deploy.yml`).
+Chaque pull request lance tous ces tests (`.github/workflows/tests.yml`). Chaque push sur `main` publie le site (`.github/workflows/deploy.yml`).
