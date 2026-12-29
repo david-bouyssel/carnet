@@ -1,8 +1,7 @@
-// Bout en bout, à lancer avec `npm run test:e2e` (émulateurs Firebase + Playwright déjà installé sur la machine).
+// Bout en bout, à lancer avec `npm run test:e2e` (émulateurs Firebase + Chromium de Playwright).
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)('playwright');
+import { chromium } from 'playwright';
 
 const URL_ = 'http://localhost:4173/carnet/', SHOTS = process.env.SHOTS;
 const UID = readFileSync('firestore.rules', 'utf8').match(/uid == '([^']+)'/)[1];
