@@ -8,6 +8,8 @@ export interface Store { put(n: Note): void; del(id: string): void; many(puts: N
 
 // Plus un lot est petit, plus la copie locale ralentit : 5 000 liens prennent moins d'une minute par 500, plusieurs par 100.
 const LOT = 500;
+// Un champ que cette page ne connaît pas (date d'expiration mise ailleurs entre-temps) reste dans la base au lieu d'être effacé.
+const MERGE = { merge: true };
 
 // Aucune écriture n'est attendue : hors connexion, le serveur ne répond pas,
 // mais la copie locale est à jour tout de suite.
@@ -33,13 +35,13 @@ export function connect(uid: string, onView: (v: View) => void, onError: (e: any
   }, onError);
   const stop = () => { clearTimeout(timer); last = null; off(); };
   const store: Store = {
-    put: ({ id, ...n }) => { setDoc(doc(col, id), n).catch(onError); },
+    put: ({ id, ...n }) => { setDoc(doc(col, id), n, MERGE).catch(onError); },
     del: id => { deleteDoc(doc(col, id)).catch(onError); },
     many: (puts, dels = []) => {
       const ops: { n?: Note; id: string }[] = [...puts.map(n => ({ n, id: n.id })), ...dels.map(id => ({ id }))];
       for (let i = 0; i < ops.length; i += LOT) {
         const lot = ops.slice(i, i + LOT), b = writeBatch(col.firestore);
-        for (const { n, id } of lot) { const { id: _, ...d } = n || { id }; if (n) b.set(doc(col, id), d); else b.delete(doc(col, id)); }
+        for (const { n, id } of lot) { const { id: _, ...d } = n || { id }; if (n) b.set(doc(col, id), d, MERGE); else b.delete(doc(col, id)); }
         // Un lot est accepté ou refusé en entier : s'il est refusé, chaque note tente sa chance seule.
         b.commit().catch(e => { if (e?.code !== 'permission-denied') return onError(e); for (const { n, id } of lot) if (n) store.put(n); else store.del(id); });
       }

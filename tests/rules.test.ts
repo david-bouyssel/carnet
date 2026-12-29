@@ -28,6 +28,18 @@ it('une note mal formée est refusée, même au propriétaire', async () => {
   const db = env.authenticatedContext(ME).firestore(), { text: _, ...court } = note;
   for (const bad of [court, { ...note, extra: 1 }, { ...note, type: 'autre' }, { ...note, url: 'javascript:alert(1)' }, { ...note, title: 1 }, { ...note, pinned: 'oui' }, { ...note, text: 'x'.repeat(500001) }]) await assertFails(setDoc(at(db, ME), bad));
 });
+it('la date d’expiration est facultative et contrôlée', async () => {
+  const db = env.authenticatedContext(ME).firestore();
+  for (const expires of ['2026-12-29', '']) await assertSucceeds(setDoc(at(db, ME), { ...note, expires }));
+  for (const expires of ['demain', '2026-12-29x', 20261229, null]) await assertFails(setDoc(at(db, ME), { ...note, expires }));
+});
+it('une ancienne version ne peut pas effacer la date', async () => {
+  const db = env.authenticatedContext(ME).firestore();
+  await assertSucceeds(setDoc(at(db, ME), { ...note, expires: '2026-12-29' }));
+  await assertFails(setDoc(at(db, ME), { ...note, title: 'ancienne' }));
+  await assertSucceeds(setDoc(at(db, ME), { ...note, title: 'nouvelle' }, { merge: true })); expect((await getDoc(at(db, ME))).data()).toMatchObject({ title: 'nouvelle', expires: '2026-12-29' });
+  await assertSucceeds(setDoc(at(db, ME), { ...note, expires: '' })); await assertSucceeds(setDoc(at(db, ME), note)); await assertSucceeds(deleteDoc(at(db, ME)));
+});
 it('le reste de la base est fermé', async () => {
   await assertFails(setDoc(doc(env.authenticatedContext(ME).firestore(), 'autre/x'), { a: 1 })); expect(ME).toBeTruthy();
 });

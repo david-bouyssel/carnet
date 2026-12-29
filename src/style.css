@@ -1,7 +1,7 @@
 :root{color-scheme:light dark;
 --paper:light-dark(#fff,#17181a);--ink:light-dark(#1c1d20,#ececee);--soft:light-dark(#62656b,#a5a8af);
 --rule:light-dark(#e1e2e5,#313338);--wash:light-dark(#f3f4f5,#222427);--glow:light-dark(#fbeadf,#3a2a20);
---or:#e8752f;--key:light-dark(#1c1d20,#ececee);--keyink:light-dark(#fff,#17181a)}
+--or:#e8752f;--red:light-dark(#b3261e,#ff9086);--key:light-dark(#1c1d20,#ececee);--keyink:light-dark(#fff,#17181a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -69,12 +69,17 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .tg{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:14px}
 .tg button{color:var(--soft);min-height:28px;border-radius:4px}.tg button:hover{color:var(--ink);text-decoration:underline}
 .tg b{font-weight:600;background:var(--glow);padding:2px 9px;border-radius:11px;align-self:center;font-size:13px}
+.exp{color:var(--soft);align-self:center}.tree .exp{font-size:13px}
+.list h2.due,.due .m,.due .m svg,.due h3,.due .exp{color:var(--red)}.due .exp{font-weight:700}.due::before{background:var(--red)}
+.exp-f{display:flex;align-items:flex-end;gap:10px}.exp-f .l{flex:1;max-width:220px}
+.list.tree h2{padding:14px 0 4px}
+#new-exp-row{padding-top:0;font-weight:600;font-size:15px}#new-exp{width:auto}
 .acts{display:flex;align-items:flex-start;color:var(--soft)}
 .acts .on{color:var(--ink)}.acts .on svg{fill:var(--or)}
 .new{animation:new 2.4s ease-out}@keyframes new{0%,40%{background:var(--glow)}}
 .none{padding:44px 0 0 74px}.none p{color:var(--soft);margin:4px 0 14px}
 @media(max-width:599px){
-.acts .big{display:none}.n{grid-template-columns:44px minmax(0,1fr) auto;column-gap:14px}.n::before{left:50px}
+.cmp small{order:1;flex-basis:100%}.cmp .go{margin-left:auto}.acts .big{display:none}.n{grid-template-columns:44px minmax(0,1fr) auto;column-gap:14px}.n::before{left:50px}
 .list h2,.none{padding-left:58px}.list>.alt{margin-left:58px}.sub{padding-left:11px}.sub .sub .sub .sub{margin-left:0;padding-left:8px}.logo{font-size:20px}.top .in{padding-block:4px 6px}}
 
 .login{min-height:100dvh;background:var(--wash);display:grid;place-items:center;padding:24px 16px}

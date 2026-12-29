@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bookmarklet, fromParams } from '../src/capture';
 import { dump, restore } from '../src/backup';
 import { plan, read, write } from '../src/bookmarks';
-import { byTag, cleanTag, group, merges, parse, retag, safe, select, tree, type Branch, type Note } from '../src/model';
+import { byTag, clean, cleanTag, due, expiry, group, merges, parse, retag, safe, select, tree, type Branch, type Note } from '../src/model';
 
 const p = (o: Record<string, string>) => fromParams(new URLSearchParams(o));
 const n = (o: Partial<Note>): Note => ({ id: 'x', type: 'note', title: '', text: '', url: '', tags: [], pinned: false, createdAt: 0, updatedAt: 0, ...o });
@@ -52,6 +52,27 @@ describe('recherche et tri', () => {
     const now = new Date(2026, 11, 28, 10), at = (d: number, h = 9) => n({ createdAt: +new Date(2026, 11, d, h) });
     expect([28, 27, 24, 2].map(d => group(at(d), 'recent', now))).toEqual(['Aujourd’hui', 'Hier', 'Ces derniers jours', 'Décembre 2026']);
   });
+});
+describe('expiration', () => {
+  const day = '2026-12-29', L = [n({ id: 'a', title: 'Z', createdAt: 1, expires: '2026-12-29' }), n({ id: 'b', title: 'B', createdAt: 2, pinned: true }), n({ id: 'c', title: 'A', createdAt: 3, expires: '2026-12-30' }), n({ id: 'd', title: 'Y', createdAt: 4, expires: '2020-01-01' }), n({ id: 'e', title: 'C', createdAt: 5, expires: '' })];
+  const ids = (sort: any, l = L) => select(l, { ...all, sort }, day).map(x => x.id).join('');
+  it('le jour même et avant, jamais sans date', () => expect(L.map(x => due(x, day))).toEqual([true, false, false, true, false]));
+  it('met les expirées en tête de chaque tri, avant les épingles', () => {
+    expect(ids('recent')).toBe('dabec'); expect(ids('old')).toBe('adbce'); expect(ids('title')).toBe('dabce');
+    for (const s of ['edited', 'type', 'site', 'tag']) expect(new Set(ids(s).slice(0, 2))).toEqual(new Set('ad'));
+  });
+  it('reprend sa place quand la date est repoussée', () => expect(ids('recent', L.map(x => x.id === 'a' ? { ...x, expires: '2027-01-15' } : x))).toBe('dbeca'));
+  it('groupe et libellé', () => {
+    const now = new Date(2026, 11, 29, 0, 1);
+    expect(L.map(x => group(x, 'title', now))).toEqual(['Expiré', 'Épinglé', 'De A à Z', 'Expiré', 'De A à Z']);
+    expect(L.map(x => expiry(x, day))).toEqual(['Expire aujourd’hui', '', 'Expire le 30 déc.', 'Expiré depuis le 1 janv. 2020', '']);
+  });
+  it('écarte une date impossible, garde l’absence de date', () => {
+    const at = (expires?: unknown) => clean('x', { type: 'note', title: 'x', expires })!;
+    for (const v of ['2026-02-30', '2026-13-01', 'demain', '26-1-1']) expect(at(v).expires).toBe('');
+    expect('expires' in at()).toBe(false); expect('expires' in at(5)).toBe(false); expect(at('2028-02-29').expires).toBe('2028-02-29');
+  });
+  it('la sauvegarde garde la date', () => { const x = n({ id: 'abc', title: 'T', createdAt: 1000, updatedAt: 2000, expires: day }); expect(restore(dump([x]))).toEqual([x]); });
 });
 describe('tags imbriqués', () => {
   const L = [n({ id: 'a', tags: ['cuisine/desserts', 'cuisine'] }), n({ id: 'b', tags: ['cuisine/plats', 'maison'] }), n({ id: 'c', tags: ['cuisine-rapide'] }), n({ id: 'd' }), n({ id: 'e', tags: ['voyage/été/plage'] })];

@@ -2,6 +2,8 @@ export type Kind = 'lien' | 'idee' | 'note';
 export interface Note {
   id: string; type: Kind; title: string; text: string; url: string;
   tags: string[]; pinned: boolean; createdAt: number; updatedAt: number;
+  /** Jour d'expiration, AAAA-MM-JJ. Absent : jamais défini. Vide : effacé (à écrire, sinon la base garde l'ancien). */
+  expires?: string;
 }
 export const KIND: Record<Kind, string> = { lien: 'Lien', idee: 'Idée', note: 'Note' };
 export const KINDS: Record<Kind, string> = { lien: 'Liens', idee: 'Idées', note: 'Notes' };
@@ -23,6 +25,18 @@ export const cleanTag = (s: string) => s.trim().replace(/^#+/, '').split('/').ma
 export const under = (t: string, tag: string) => t === tag || t.startsWith(tag + '/');
 /** cuisine/desserts → cuisine, cuisine/desserts. */
 export const lineage = (t: string) => t.split('/').map((_, i, a) => a.slice(0, i + 1).join('/'));
+
+/** Le jour local, AAAA-MM-JJ : se compare comme du texte. */
+export const today = (d = new Date()) => `${String(d.getFullYear()).padStart(4, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const isDay = (s: string) => /^\d{4}-\d\d-\d\d$/.test(s) && new Date(s + 'T00:00:00Z').getTime() > -Infinity && new Date(s + 'T00:00:00Z').toISOString().startsWith(s);
+/** Vrai dès le jour d'expiration. */
+export const due = (n: Note, day = today()) => !!n.expires && n.expires <= day;
+export const expiry = (n: Note, day = today()) => {
+  if (!n.expires) return '';
+  if (n.expires === day) return 'Expire aujourd’hui';
+  const [y, m, d] = n.expires.split('-').map(Number), at = new Date(2000, m - 1, d); at.setFullYear(y);
+  return (n.expires < day ? 'Expiré depuis le ' : 'Expire le ') + at.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', ...(n.expires.slice(0, 4) !== day.slice(0, 4) && { year: 'numeric' }) });
+};
 
 /** Lit la saisie : une adresse seule devient un lien, #mot devient un tag. */
 export function parse(raw: string, idea: boolean) {
@@ -47,6 +61,7 @@ export function clean(id: string, d: any): Note | null {
     id, type: d.type, title: str(d.title), text: str(d.text), url: safe(str(d.url)),
     tags: Array.isArray(d.tags) ? [...new Set<string>(d.tags.map((t: unknown) => cleanTag(str(t))).filter(Boolean))] : [],
     pinned: d.pinned === true, createdAt, updatedAt: time(d.updatedAt) || createdAt,
+    ...(typeof d.expires === 'string' && { expires: isDay(d.expires) ? d.expires : '' }),
   };
   return n.title || n.text || n.url ? n : null;
 }
@@ -66,11 +81,12 @@ const CMP: Record<Sort, (a: Note, b: Note) => number> = {
   site: (a, b) => +!host(a.url) - +!host(b.url) || alpha(host(a.url), host(b.url)) || recent(a, b),
   tag: recent, // les sections viennent de byTag
 };
-export function select(all: Note[], f: Filter) {
+/** Les notes expirées d'abord, puis les épinglées, quel que soit le tri. */
+export function select(all: Note[], f: Filter, day = today()) {
   const words = norm(f.q).split(/\s+/).filter(Boolean);
   return all.filter(n => (!f.type || n.type === f.type) && (!f.tag || n.tags.some(t => under(t, f.tag)))
     && (!words.length || (h => words.every(w => h.includes(w)))(norm([n.title, n.text, n.url, ...n.tags.map(t => '#' + t)].join(' ')))))
-    .sort((a, b) => +b.pinned - +a.pinned || CMP[f.sort](a, b));
+    .sort((a, b) => +due(b, day) - +due(a, day) || +b.pinned - +a.pinned || CMP[f.sort](a, b));
 }
 
 /* Tags imbriqués */
@@ -108,6 +124,7 @@ export const retag = (notes: Note[], from: string, to: string) => notes.filter(n
 export const merges = (notes: Note[], from: string, to: string) => !!to && notes.some(n => n.tags.some(t => under(t, to) && !under(t, from)));
 
 export function group(n: Note, sort: Sort, now = new Date()) {
+  if (due(n, today(now))) return 'Expiré';
   if (n.pinned) return 'Épinglé';
   if (sort === 'title') return 'De A à Z';
   if (sort === 'type') return KINDS[n.type];
