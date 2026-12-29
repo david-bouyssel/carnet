@@ -22,6 +22,12 @@ Dans une note, `#cuisine` ajoute un tag et `#cuisine/desserts` un sous-tag. Une 
 
 Après la mise à jour qui apporte les sous-tags, recharger Carnet sur chaque appareil avant d'en créer : une ancienne version encore ouverte transforme `cuisine/desserts` en `cuisine-desserts` quand on y modifie la note.
 
+## Mettre à jour
+
+Le numéro de version est affiché en petit, en bas à droite. Quand une version plus récente est en ligne, un message « Nouvelle version de Carnet » apparaît à l'ouverture ou au retour dans l'application. « Mettre à jour » recharge la page ; la note en cours de saisie et les notes en attente d'envoi sont gardées.
+
+Le dernier chiffre augmente tout seul à chaque fusion dans `main` qui change l'application (pas pour le README, les tests, les workflows ou les règles). Le calcul est dans `deploy.yml`.
+
 ## Sauvegarder et restaurer
 
 Réglages → Exporter télécharge un fichier JSON. Réglages → Importer le relit : une note déjà présente est remplacée, pas dupliquée.

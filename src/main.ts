@@ -9,6 +9,7 @@ import { dump, restore } from './backup';
 import { configured, ephemeral, explain, login, logout, start } from './firebase';
 import { asUrl, byTag, clean, cleanTag, group, host, KIND, KINDS, label, lineage, merges, newId, parse, retag, safe, select, SORT, tree, under, when, type Branch, type Kind, type Note, type Sort } from './model';
 import { connect, settle, type Store } from './notes';
+import { version, watch } from './update';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -46,7 +47,8 @@ const win = taken.win && !!cap;
 const theme = (t: string) => { if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; };
 theme(pref.get('theme'));
 
-const root = $('#root'), slot = $('#slot'), tz = $('#tz');
+const root = $('#root'), slot = $('#slot'), tz = $('#tz'), up = $('#up');
+$('#ver').textContent = version;
 
 /* Messages */
 let tt = 0;
@@ -55,6 +57,29 @@ function toast(m: string, b?: string, f?: () => void) {
   tz.innerHTML = `<div class="toast"><span>${esc(m)}</span>${b ? `<button>${esc(b)}</button>` : ''}</div>`;
   if (b) $('button', tz).onclick = () => { tz.innerHTML = ''; f!(); };
   tt = window.setTimeout(() => { tz.innerHTML = ''; }, b ? 7000 : 3500);
+}
+
+/* Mise à jour : la page se recharge seulement quand on touche le bouton. */
+const DRAFT = 'carnet-saisie';
+let stale = false;
+function offer() {
+  stale = true;
+  up.innerHTML = `<div class="toast"><span>Nouvelle version de Carnet.${ephemeral ? ' Il faudra te reconnecter.' : ''}</span><button data-a="update">Mettre à jour</button><button data-a="later" aria-label="Plus tard" title="Plus tard">${ic('x')}</button></div>`;
+}
+function update() {
+  // Avec « Ne rien garder », les notes pas encore envoyées n'existent que dans cette page.
+  if (ephemeral && (S.pending.size || S.deleting || !navigator.onLine)) return toast('Attends que « Synchronisé » s’affiche en haut, puis réessaie');
+  const t = document.querySelector<HTMLTextAreaElement>('#new')?.value;
+  if (t) try { sessionStorage.setItem(DRAFT, JSON.stringify({ t, idea: S.idea })); } catch { return toast('Enregistre d’abord ta note en cours, puis réessaie'); }
+  location.reload();
+}
+/** Remet dans le champ la note qu'on écrivait au moment de la mise à jour. */
+function resume() {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); sessionStorage.removeItem(DRAFT);
+    if (typeof d?.t !== 'string') return;
+    const f = $<HTMLTextAreaElement>('#new'); f.value = d.t; S.idea = !!d.idea; grow(f);
+  } catch { /* stockage refusé */ }
 }
 
 /* Écritures */
@@ -159,7 +184,7 @@ const NAME: Record<Panel, string> = { retag: 'Renommer ou déplacer', capture: '
 let from: HTMLElement | null = null;
 function draw(first = false) {
   const f = document.activeElement?.id, top = slot.querySelector('.sh')?.scrollTop || 0;
-  root.inert = !!S.ov;
+  root.inert = up.inert = !!S.ov;
   document.body.style.overflow = S.ov ? 'hidden' : '';
   if (!S.ov) { slot.innerHTML = ''; render(); return; }
   slot.innerHTML = `<div class="ov${S.ov.k === 'edit' ? '' : ' bot'}"><div class="sh" role="dialog" aria-modal="true" aria-label="${NAME[S.ov.k]}" tabindex="-1">${VIEWS[S.ov.k]()}</div></div>`;
@@ -254,6 +279,7 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
     for (const n of list) S.store!.put(n);
     close(); toast(list.length > 1 ? list.length + ' notes importées' : '1 note importée');
   },
+  update, later: () => { up.innerHTML = ''; },
   favinfo: () => toast('Fais glisser ce bouton dans ta barre de favoris'),
   favcopy: () => navigator.clipboard.writeText(capture.bookmarklet(base())).then(() => toast('Code copié'), () => toast('Copie refusée par le navigateur')),
   logout: () => S.pending.size || S.deleting ? open('bye') : void bye(), logoutYes: () => void bye(),
@@ -343,6 +369,7 @@ const ask = (k: 'ask' | 'put', n: Note) => new Promise<boolean>(r => {
 
 let conn: ReturnType<typeof connect> | null = null, leaving = false;
 if (win) document.body.classList.add('win');
+if (!win && !framed) watch(offer);
 if (framed) {
   root.innerHTML = '<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Carnet s’ouvre seulement dans son propre onglet.</p></div></div>';
 } else if (!configured) {
@@ -357,7 +384,7 @@ if (framed) {
   if (conn) return;
   S.mail = user.email || '';
   if (!ephemeral) void navigator.storage?.persist?.();
-  if (win) root.innerHTML = ''; else shell();
+  if (win) root.innerHTML = ''; else { shell(); resume(); if (stale && ephemeral) offer(); }
   conn = connect(user.uid, v => {
     S.notes = v.notes; S.pending = v.pending; S.deleting = v.deleting; S.cached = v.cached; S.loaded = S.loaded || !v.cached || v.notes.size > 0 || !navigator.onLine;
     for (const id of v.arrived) { S.fresh.add(id); setTimeout(() => S.fresh.delete(id), 2400); }

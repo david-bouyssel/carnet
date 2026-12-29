@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => ({
       ],
       share_target: { action: './', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } },
     },
-    workbox: { globPatterns: ['**/*.{js,css,html,woff2,png}'], navigateFallback: base + 'index.html' },
+    // Une nouvelle version s'active sans attendre la fermeture de tous les onglets ; src/update.ts propose alors de recharger.
+    workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,woff2,png}'], navigateFallback: base + 'index.html' },
   })],
 }));
