@@ -19,6 +19,7 @@
     "@fontsource/figtree": "^6.0.0",
     "@fontsource/playwrite-fr-moderne": "^6.0.0",
     "firebase-tools": "^16.0.1",
+    "playwright": "1.63.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vite-plugin-pwa": "^2.0.0",
