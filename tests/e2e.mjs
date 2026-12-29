@@ -106,6 +106,29 @@ try {
   await pick(pc, html); await seen(pc.locator('.sh ul')); await shot(pc, 'favoris-reimport'); ok('favoris : réimport sans changement', await seen(pc.locator('.sh', { hasText: 'Rien à importer' })) && await pc.locator('[data-a=domarks]').isDisabled()); await pc.keyboard.press('Escape');
   await card(pc, 'Étagère').locator('.acts [data-a=edit]').click(); ok('date d’ajout dans la fiche', await seen(pc.locator('.sh', { hasText: /Date d’ajout : \d+ \S+ \d{4}/ }))); await shot(pc, 'fiche'); await pc.keyboard.press('Escape');
 
+  // Date d'expiration
+  const jour = d => { const t = new Date(); t.setDate(t.getDate() + d); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+  const premier = p => p.locator('.n h3').first().innerText(), fiche = async (p, t, d) => { await card(p, t).first().locator('h3 button').click(); if (d === '') await p.click('[data-a=noexp]'); else await p.fill('#f-expires', d); await p.click('[data-a=save]'); };
+  await pc.fill('#new', 'Yaourts #cuisine'); await pc.click('[data-a=dated]'); await pc.fill('#new-exp', jour(-1)); await shot(pc, 'expiration-saisie'); await pc.click('.cmp .go');
+  const rouge = p => card(p, 'Yaourts').first().locator('h3 button').evaluate(e => getComputedStyle(e).color);
+  // Juste après l'import, l'affichage du PC peut encore être différé (salve d'avis, voir notes.ts) : l'attendre aussi.
+  ok('date passée : en alerte et en tête partout, malgré le tri', await seen(ph.locator('.n.due', { hasText: 'Yaourts' })) && await seen(pc.locator('.n.due', { hasText: 'Yaourts' })) && await premier(ph) === 'Yaourts' && await premier(pc) === 'Yaourts' && await pc.inputValue('#sort') === 'title' && await rouge(pc) === 'rgb(179, 38, 30)');
+  ok('la saisie suivante repart sans date', await pc.locator('#new-exp-row').isHidden() && await pc.inputValue('#new-exp') === ''); await shot(pc, 'expiration-pc'); await shot(ph, 'expiration-tel');
+  await ph.emulateMedia({ colorScheme: 'dark' }); await shot(ph, 'expiration-tel-sombre'); await ph.emulateMedia({ colorScheme: 'light' });
+  await ph.click('[data-a=dated]'); await shot(ph, 'expiration-saisie-tel'); ok('saisie avec date sans débordement', await ph.evaluate(() => document.documentElement.scrollWidth <= innerWidth)); await ph.click('[data-a=dated]');
+  await pc.selectOption('#sort', 'tag'); ok('tri par tag : section Expiré en tête, une seule fois', (await pc.locator('.list h2').first().innerText()) === 'Expiré' && await card(pc, 'Yaourts').count() === 1); await pc.selectOption('#sort', 'title');
+  await pc.click('[data-a=view][data-k=tree]'); ok('arbre : visible sans rien déplier', await premier(pc) === 'Yaourts' && await pc.locator('.list h2').innerText() === 'Expiré'); await shot(pc, 'expiration-arbre'); await pc.click('[data-a=view][data-k=list]');
+  await pc.click('[data-a=settings]'); const [sauve] = await Promise.all([pc.waitForEvent('download'), pc.click('[data-a=export]')]), copie = readFileSync(await sauve.path(), 'utf8'); await pc.keyboard.press('Escape');
+  await card(pc, 'Yaourts').first().locator('h3 button').click(); await shot(pc, 'expiration-fiche'); await pc.locator('#f-expires').focus(); await pc.keyboard.press('Delete'); await pc.click('[data-a=save]'); ok('date incomplète signalée', await seen(pc.locator('.sh .err', { hasText: 'incomplète' }))); await pc.keyboard.press('Escape');
+  await fiche(ph, 'Yaourts', jour(1)); ok('date repoussée : reprend sa place partout', await gone(pc.locator('.n.due')) && await premier(pc) !== 'Yaourts' && await seen(card(pc, 'Yaourts').locator('.exp', { hasText: 'Expire le' })));
+  await card(pc, 'Yaourts').locator('[data-a=pin]').click(); await card(pc, 'Yaourts').locator('[data-a=pin][aria-pressed=true]').click(); await synced(pc); ok('une autre modification garde la date', await card(pc, 'Yaourts').locator('.exp').count() === 1);
+  const VEILLE = await ctx(), veille = await VEILLE.newPage(); /* session à part : l'heure avancée périme son jeton */ await veille.goto(URL_); await login(veille); await seen(card(veille, 'Yaourts')); const avant = await veille.locator('.n.due').count(); await veille.clock.setFixedTime(new Date(Date.now() + 864e5)); await veille.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  ok('passe en alerte au changement de jour, Carnet ouvert', avant === 0 && await seen(veille.locator('.n.due', { hasText: 'Yaourts' }))); await VEILLE.close();
+  await fiche(pc, 'Yaourts', ''); ok('date effacée partout', await gone(card(ph, 'Yaourts').locator('.exp')) && await premier(pc) !== 'Yaourts');
+  await pc.click('[data-a=settings]'); await pc.click('.sh [data-a=import]'); await pc.fill('#f-raw', copie); await pc.click('[data-a=doimport]'); ok('la restauration rend la date', await seen(ph.locator('.n.due', { hasText: 'Yaourts' })));
+  await pc.click('[data-a=settings]'); await pc.click('.sh [data-a=import]'); await pc.fill('#f-raw', JSON.stringify(JSON.parse(copie).map(({ expires: _, ...n }) => n))); await pc.click('[data-a=doimport]'); ok('une sauvegarde sans date l’efface', await gone(card(ph, 'Yaourts').locator('.exp')));
+  await card(pc, 'Yaourts').locator('[data-a=del]').click(); await pc.click('[data-a=delYes]'); await gone(card(ph, 'Yaourts')); await synced(pc);
+
   // Vérification de la session qui traîne : jamais d'écran blanc
   await pc.route(/:9099/, async r => { await new Promise(x => setTimeout(x, 7000)); await r.continue().catch(() => {}); });
   await pc.reload(); ok('session lente : ouverture annoncée', await seen(pc.locator('.wait', { hasText: 'Ouverture de Carnet' }))); ok('session lente : « Réessayer » proposé', await seen(pc.locator('.wait [data-a=again]'))); await shot(pc, 'attente');

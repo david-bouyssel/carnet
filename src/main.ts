@@ -8,7 +8,7 @@ import * as capture from './capture';
 import { dump, restore } from './backup';
 import { links, plan, read, write, type Marks, type Plan } from './bookmarks';
 import { configured, ephemeral, explain, login, logout, start } from './firebase';
-import { asUrl, byTag, clean, cleanTag, group, host, KIND, KINDS, label, lineage, merges, newId, parse, retag, safe, select, SORT, tree, under, when, type Branch, type Kind, type Note, type Sort } from './model';
+import { asUrl, byTag, clean, cleanTag, due, expiry, group, host, KIND, KINDS, label, lineage, merges, newId, parse, retag, safe, select, SORT, today, tree, under, when, type Branch, type Kind, type Note, type Sort } from './model';
 import { connect, settle, type Store } from './notes';
 import { version, watch } from './update';
 
@@ -25,6 +25,7 @@ const PATH = {
   x: '<path d="M6 6l12 12M18 6L6 18"/>', set: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/>',
   off: '<path d="M3 9.500a13 13 0 0 1 5-3M13 6a13 13 0 0 1 8 3.500M6.500 13a8 8 0 0 1 4-2M10 16.500a3 3 0 0 1 4 0M4 3l16 18"/>',
   ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', sync: '<path d="M5 11a7 7 0 0 1 12-4l2 2M19 13a7 7 0 0 1-12 4l-2-2M19 5v4h-4M5 19v-4h4"/>',
+  date: '<path d="M5 6h14v14H5zM5 10.500h14M9 3.500V7M15 3.500V7"/>',
   go: '<path d="M9 5.500l6.500 6.500L9 18.500"/>',
 };
 const ic = (k: keyof typeof PATH) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATH[k]}</svg>`;
@@ -71,7 +72,7 @@ function update() {
   // Avec « Ne rien garder », les notes pas encore envoyées n'existent que dans cette page.
   if (ephemeral && (S.pending.size || S.deleting || !navigator.onLine)) return toast('Attends que « Synchronisé » s’affiche en haut, puis réessaie');
   const t = document.querySelector<HTMLTextAreaElement>('#new')?.value;
-  if (t) try { sessionStorage.setItem(DRAFT, JSON.stringify({ t, idea: S.idea })); } catch { return toast('Enregistre d’abord ta note en cours, puis réessaie'); }
+  if (t) try { sessionStorage.setItem(DRAFT, JSON.stringify({ t, idea: S.idea, exp: $<HTMLInputElement>('#new-exp').value })); } catch { return toast('Enregistre d’abord ta note en cours, puis réessaie'); }
   location.reload();
 }
 /** Remet dans le champ la note qu'on écrivait au moment de la mise à jour. */
@@ -79,7 +80,7 @@ function resume() {
   try {
     const d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); sessionStorage.removeItem(DRAFT);
     if (typeof d?.t !== 'string') return;
-    const f = $<HTMLTextAreaElement>('#new'); f.value = d.t; S.idea = !!d.idea; grow(f);
+    const f = $<HTMLTextAreaElement>('#new'); f.value = d.t; S.idea = !!d.idea; if (d.exp) { dated(true); $<HTMLInputElement>('#new-exp').value = String(d.exp); } grow(f);
   } catch { /* stockage refusé */ }
 }
 
@@ -91,9 +92,9 @@ const remove = (n: Note) => { S.store!.del(n.id); toast('Note supprimée', 'Annu
 const linkTo = (u: string, t: string) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`;
 const rich = (s: string) => s.split(/(https?:\/\/[^\s<>"]+)/i).map((p, i) => i % 2 && safe(p) ? linkTo(safe(p), p) : esc(p)).join('');
 // « at » distingue les copies d'une note affichée sous plusieurs tags.
-const card = (n: Note, at = '') => `<article class="n${S.fresh.has(n.id) ? ' new' : ''}" data-id="${esc(n.id)}" data-at="${esc(at)}"><div class="m">${ic(n.type)}<span>${esc(when(n, S.sort))}</span></div>
+const card = (n: Note, at = '') => `<article class="n${S.fresh.has(n.id) ? ' new' : ''}${due(n) ? ' due' : ''}" data-id="${esc(n.id)}" data-at="${esc(at)}"><div class="m">${ic(n.type)}<span>${esc(when(n, S.sort))}</span></div>
 <div><h3><button data-a="edit" title="Ouvrir et modifier">${esc(label(n))}</button></h3>${n.url ? `<p>${linkTo(n.url, host(n.url))}</p>` : ''}${n.text ? `<p class="cut">${rich(n.text)}</p>` : ''}
-${n.tags.length || S.pending.has(n.id) ? `<div class="tg">${n.tags.map(t => `<button data-a="tag" data-k="${esc(t)}">#${esc(t)}</button>`).join('')}${S.pending.has(n.id) && !navigator.onLine ? '<b>En attente</b>' : ''}</div>` : ''}</div>
+${n.tags.length || n.expires || S.pending.has(n.id) ? `<div class="tg">${n.expires ? `<span class="exp">${esc(expiry(n))}</span>` : ''}${n.tags.map(t => `<button data-a="tag" data-k="${esc(t)}">#${esc(t)}</button>`).join('')}${S.pending.has(n.id) && !navigator.onLine ? '<b>En attente</b>' : ''}</div>` : ''}</div>
 <div class="acts"><button class="ib${n.pinned ? ' on' : ''}" data-a="pin" aria-pressed="${n.pinned}" aria-label="${n.pinned ? 'Désépingler' : 'Épingler'}" title="${n.pinned ? 'Désépingler' : 'Épingler'}">${ic('pin')}</button><button class="ib big" data-a="edit" aria-label="Modifier" title="Modifier">${ic('edit')}</button><button class="ib big" data-a="del" aria-label="Supprimer" title="Supprimer">${ic('bin')}</button></div></article>`;
 
 const pen = (t: string) => t && `<button class="ib" data-a="retag" data-k="${esc(t)}" aria-label="Renommer ou déplacer #${esc(t)}" title="Renommer ou déplacer">${ic('edit')}</button>`;
@@ -107,9 +108,12 @@ function listed(found: Note[]) {
       + (on ? `<div class="sub">${b.kids.map(branch).join('')}${cards(b.notes, b.path)}</div>` : '');
   };
   let h = '', g = '';
-  if (S.view === 'tree') h = tree(found).map(branch).join('');
+  // Ces deux vues rangent par tag : les notes expirées y ont leur propre section, en tête. L'arbre les garde aussi à leur place.
+  const late = S.view === 'tree' || S.sort === 'tag' ? found.filter(n => due(n)) : [];
+  if (late.length) { h = `<h2 class="due">Expiré</h2>${cards(late, '!')}`; if (S.view === 'list') found = found.filter(n => !due(n)); }
+  if (S.view === 'tree') h += tree(found).map(branch).join('');
   else if (S.sort === 'tag') for (const b of byTag(found, S.tag)) { if (left > 0) h += `<div class="sec"><h2>${b.path ? '#' + esc(b.path) : 'Sans tag'}</h2>${pen(b.path)}</div>`; h += cards(b.notes, b.path); }
-  else { h = found.slice(0, left).map(n => { const k = group(n, S.sort), t = k !== g ? `<h2>${esc(k)}</h2>` : ''; g = k; return t + card(n); }).join(''); left -= found.length; }
+  else { h = found.slice(0, left).map(n => { const k = group(n, S.sort), t = k !== g ? `<h2${due(n) ? ' class="due"' : ''}>${esc(k)}</h2>` : ''; g = k; return t + card(n); }).join(''); left -= found.length; }
   return h + (left < 0 ? `<button class="alt" data-a="more">Afficher plus de notes</button>` : '');
 }
 /** Déplie l'arbre jusqu'à une note qu'on vient d'ajouter. */
@@ -118,11 +122,13 @@ const reveal = (n: Note) => { for (const p of n.tags.length ? n.tags.flatMap(lin
 const shell = () => {
   root.innerHTML = `<header class="top"><div class="in"><h1 class="logo">Carnet</h1><div class="st" role="status"></div><button class="ib" data-a="settings" aria-label="Réglages">${ic('set')}</button></div></header>
 <form class="cmp in" id="new-form" autocomplete="off"><textarea class="fld" id="new" rows="1" placeholder="Écris une note ou colle un lien" aria-label="Nouvelle note ou lien"></textarea>
-<div class="row"><button type="button" class="chip" data-a="idea" aria-pressed="false">${ic('idee')}Idée</button><small></small><button class="go">Enregistrer</button></div></form>
+<div class="row"><button type="button" class="chip" data-a="idea" aria-pressed="false">${ic('idee')}Idée</button><button type="button" class="chip" data-a="dated" aria-pressed="false">${ic('date')}Expiration</button><small></small><button class="go">Enregistrer</button></div><label class="row" id="new-exp-row" hidden>Expire le<input class="fld" id="new-exp" type="date" max="9999-12-31"></label></form>
 <div class="find"><div class="in"><div class="sr"><div class="sb">${ic('find')}<input class="fld" type="search" id="q" placeholder="Rechercher" aria-label="Rechercher"><button class="ib" data-a="clearq" aria-label="Effacer la recherche">${ic('x')}</button></div>
 <div class="sort"><select id="sort" aria-label="Trier par">${Object.entries(SORT).map(([k, l]) => `<option value="${k}"${k === S.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>${seg([['list', 'Liste'], ['tree', 'Arborescence']], S.view, 'view')}<div class="chips"></div></div></div>
 <main class="list in"></main>`;
 };
+/** Montre ou retire la date d'expiration de la note en cours de saisie. */
+const dated = (on: boolean) => { $('#new-exp-row').hidden = !on; $('[data-a=dated]').ariaPressed = String(on); $<HTMLInputElement>('#new-exp').value = ''; };
 const hint = () => {
   const v = $<HTMLTextAreaElement>('#new').value;
   $('.cmp small').textContent = v.trim() ? 'Sera rangé dans : ' + KINDS[parse(v, S.idea).type] : '#tag/sous-tag';
@@ -167,13 +173,16 @@ const area = (f: string, l: string, v: string, r: number) => `<label class="l">$
 const errBox = () => S.ov!.err ? `<div class="err" role="alert">${esc(S.ov!.err)}</div>` : '';
 const tagsUI = (n: Note) => `<div class="tags"><b>Tags</b><div class="wrap">${[...new Set([...n.tags, ...S.tags.slice(0, 12)])].map(t => `<button type="button" class="chip" data-a="ttag" data-k="${esc(t)}" aria-pressed="${n.tags.includes(t)}">#${esc(t)}</button>`).join('')}</div>
 <div class="row nw"><input class="fld" id="f-nt" data-f="nt" value="${esc(S.ov!.nt || '')}" placeholder="Nouveau tag, ou tag/sous-tag" aria-label="Nouveau tag"><button type="button" class="alt" data-a="addtag">Ajouter</button></div></div>`;
+const expUI = (n: Note) => `<div class="exp-f">${fld('expires', 'Date d’expiration', n.expires || '', 'type="date" max="9999-12-31"')}<button type="button" class="alt" data-a="noexp">Effacer</button></div>`;
+/** Une date commencée mais incomplète se lit comme vide : la signaler plutôt que la perdre. */
+const badDate = () => { const i = document.querySelector<HTMLInputElement>('#f-expires'); return !!i && !i.validity.valid && !!(S.ov!.err = 'La date d’expiration est incomplète ou n’existe pas.'); };
 const num = (n: number) => n.toLocaleString('fr-FR');
 const DAILY = 18000; // un peu sous les 20 000 écritures quotidiennes de l'offre gratuite
 const kinds = Object.entries(KIND) as [string, string][];
 const base = () => location.origin + location.pathname;
 const VIEWS: Record<Panel, () => string> = {
-  capture: () => { const n = S.ov!.n!; return `${head('Ajouter à Carnet')}${navigator.onLine ? '' : '<div class="err">Hors connexion : la note sera gardée ici, puis envoyée au retour du réseau.</div>'}${taken.old ? '<div class="err">Ce favori est ancien et laisse une trace dans l’historique. Remplace-le depuis Réglages → Installer Carnet.</div>' : ''}${errBox()}${fld('title', 'Titre', n.title)}${n.url ? `<span class="hint">${esc(host(n.url))}</span>` : ''}${area('text', 'Note', n.text, win ? 3 : 2)}${seg(kinds, n.type, 'ntype')}${tagsUI(n)}<footer><button class="alt l" data-a="close">Annuler</button><button class="go" data-a="keep">Enregistrer</button></footer>`; },
-  edit: () => { const n = S.ov!.n!; return `${head('Modifier')}${seg(kinds, n.type, 'ntype')}${fld('title', 'Titre', n.title)}${n.type === 'lien' || n.url ? fld('url', 'Lien', n.url, 'inputmode="url"') : ''}${errBox()}${area('text', 'Note', n.text, 4)}${tagsUI(n)}<label class="ck"><input type="checkbox" id="f-pinned" data-f="pinned" ${n.pinned ? 'checked' : ''}><span>Épingler en haut</span></label><span class="hint">Date d’ajout : ${esc(new Date(n.createdAt).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }))}</span><footer><button class="alt l" data-a="delEdit">Supprimer</button><button class="alt" data-a="close">Annuler</button><button class="go" data-a="save">Enregistrer</button></footer>`; },
+  capture: () => { const n = S.ov!.n!; return `${head('Ajouter à Carnet')}${navigator.onLine ? '' : '<div class="err">Hors connexion : la note sera gardée ici, puis envoyée au retour du réseau.</div>'}${taken.old ? '<div class="err">Ce favori est ancien et laisse une trace dans l’historique. Remplace-le depuis Réglages → Installer Carnet.</div>' : ''}${errBox()}${fld('title', 'Titre', n.title)}${n.url ? `<span class="hint">${esc(host(n.url))}</span>` : ''}${area('text', 'Note', n.text, win ? 3 : 2)}${seg(kinds, n.type, 'ntype')}${tagsUI(n)}${expUI(n)}<footer><button class="alt l" data-a="close">Annuler</button><button class="go" data-a="keep">Enregistrer</button></footer>`; },
+  edit: () => { const n = S.ov!.n!; return `${head('Modifier')}${seg(kinds, n.type, 'ntype')}${fld('title', 'Titre', n.title)}${n.type === 'lien' || n.url ? fld('url', 'Lien', n.url, 'inputmode="url"') : ''}${errBox()}${area('text', 'Note', n.text, 4)}${tagsUI(n)}${expUI(n)}<label class="ck"><input type="checkbox" id="f-pinned" data-f="pinned" ${n.pinned ? 'checked' : ''}><span>Épingler en haut</span></label><span class="hint">Date d’ajout : ${esc(new Date(n.createdAt).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }))}</span><footer><button class="alt l" data-a="delEdit">Supprimer</button><button class="alt" data-a="close">Annuler</button><button class="go" data-a="save">Enregistrer</button></footer>`; },
   settings: () => `${head('Réglages')}<section><h3>Apparence</h3>${seg([['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']], pref.get('theme') || 'auto', 'theme')}</section>
 <section><h3>Sauvegarde</h3><div class="row"><button class="alt" data-a="export">Exporter</button><button class="alt" data-a="import">Importer</button></div></section>
 <section><h3>Favoris du navigateur</h3><p class="hint">Les liens seulement, dans un fichier que Firefox et Chrome savent lire. Un dossier correspond à un tag.</p><div class="row"><button class="alt" data-a="markout">Exporter les liens</button><button class="alt" data-a="marks">Importer des favoris</button></div></section>
@@ -221,6 +230,7 @@ function openCapture() {
   open('capture', { n });
 }
 async function keep() {
+  if (badDate()) return draw();
   grabTag(); const o = S.ov!, n = o.n!; o.err = '';
   if (!n.title.trim() && !n.text.trim() && !n.url) { o.err = 'Écris au moins un titre ou une note.'; return draw(); }
   if (S.relay) { if (!await ask('put', n)) { o.err = 'Aucun onglet Carnet ne répond. Ouvre Carnet, puis réessaie.'; return draw(); } }
@@ -251,6 +261,8 @@ function download(text: string, type: string, name: string, ext: string) {
 /* Actions */
 const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
   settings: () => open('settings'), import: () => open('import'), close: () => close(),
+  noexp: () => { S.ov!.n!.expires = ''; draw(); },
+  dated: () => { const on = !!$('#new-exp-row').hidden; dated(on); if (on) $('#new-exp').focus(); },
   idea: () => { S.idea = !S.idea; render(); },
   type: b => { S.type = b.dataset.k as Kind; S.max = PAGE; render(); },
   tag: b => { const t = b.dataset.k!, inNote = !!b.closest('.n'); S.tag = !inNote && S.tag === t ? '' : t; S.max = PAGE; render(); if (inNote) { scrollTo({ top: 0 }); root.querySelector('.chips [data-a=tag][aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); } },
@@ -281,6 +293,7 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
   ttag: b => { const n = S.ov!.n!, t = b.dataset.k!; n.tags = n.tags.includes(t) ? n.tags.filter(x => x !== t) : [...n.tags, t]; draw(); },
   addtag: () => { grabTag(); draw(); },
   save: () => {
+    if (badDate()) return draw();
     grabTag(); const o = S.ov!, n = o.n!, u = n.url.trim(); o.err = '';
     if (u || n.type === 'lien') { const k = asUrl(u); if (!k) { o.err = u ? 'Ce lien n’est pas valide.' : 'Ajoute une adresse, ou choisis Idée ou Note.'; return draw(); } n.url = k; }
     if (!n.title.trim() && !n.text.trim() && !n.url) { o.err = 'Écris au moins un titre ou une note.'; return draw(); }
@@ -296,7 +309,8 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
   },
   doimport: () => {
     let list: Note[]; try { list = restore(S.ov!.raw || ''); } catch (e) { S.ov!.err = (e as Error).message; return draw(); }
-    for (const n of list) S.store!.put(n);
+    // La sauvegarde remplace la note : sans date dans le fichier, celle d'ici s'efface.
+    for (const n of list) S.store!.put(S.notes.get(n.id)?.expires ? { expires: '', ...n } : n);
     close(); toast(list.length > 1 ? list.length + ' notes importées' : '1 note importée');
   },
   marks: () => open('marks'),
@@ -347,7 +361,7 @@ document.addEventListener('input', e => {
     const f = t.dataset.f;
     if (f === 'nt' || f === 'raw') { S.ov[f] = t.value; if (S.ov.k === 'retag') $('#merge').hidden = !merges([...S.notes.values()], S.ov.tag!, cleanTag(t.value)); }
     else if (f === 'pinned') S.ov.n!.pinned = t.checked;
-    else S.ov.n![f as 'title' | 'text' | 'url'] = t.value;
+    else S.ov.n![f as 'title' | 'text' | 'url' | 'expires'] = t.value;
   }
 });
 document.addEventListener('change', e => {
@@ -373,10 +387,15 @@ document.addEventListener('submit', e => {
   if ((e.target as HTMLElement).id === 'login-form') return void signIn();
   const t = $<HTMLTextAreaElement>('#new'), n = parse(t.value, S.idea);
   if (!n.title && !n.text && !n.url) { toast(n.tags.length ? 'Ajoute un texte avec le tag' : 'Écris d’abord une note ou colle un lien'); return t.focus(); }
-  t.value = ''; grow(t); S.idea = false; show();
-  const made = { ...n, id: newId(), pinned: false, createdAt: Date.now(), updatedAt: 0 }; reveal(made); put(made);
+  const expires = $<HTMLInputElement>('#new-exp').value;
+  t.value = ''; grow(t); S.idea = false; dated(false); show();
+  const made: Note = { ...n, id: newId(), pinned: false, createdAt: Date.now(), updatedAt: 0, ...(expires && { expires }) }; reveal(made); put(made);
   toast({ lien: 'Lien enregistré', idee: 'Idée enregistrée', note: 'Note enregistrée' }[n.type] + (navigator.onLine ? '' : ', envoi au retour du réseau'));
 });
+// Une note peut expirer pendant que Carnet reste ouvert.
+let day = today();
+const midnight = () => { if (day !== today()) { day = today(); if (S.loaded) render(); } };
+setInterval(midnight, 30_000); document.addEventListener('visibilitychange', midnight);
 for (const ev of ['online', 'offline']) addEventListener(ev, () => { if (S.loaded) render(); });
 
 /* Connexion */
@@ -391,7 +410,7 @@ async function signIn() {
   try { await login($<HTMLInputElement>('#mail').value.trim(), $<HTMLInputElement>('#pw').value, $<HTMLInputElement>('#eph').checked); }
   catch (e) { er.textContent = explain(e); er.hidden = false; b.disabled = false; }
 }
-const failure = (e: any) => toast(e?.code === 'permission-denied' ? 'Refusé par la base : vérifie l’UID dans les règles Firestore, ou la taille de la note.' : `Erreur de la base (${e?.code || e}).`);
+const failure = (e: any) => toast(e?.code === 'permission-denied' ? 'Refusé par la base : vérifie que les règles Firestore publiées sont à jour (UID compris), ou la taille de la note.' : `Erreur de la base (${e?.code || e}).`);
 
 /* Avec « Ne rien garder », la fenêtre du favori n'a pas la session :
    elle confie la note à un onglet Carnet déjà ouvert. */

@@ -9,7 +9,7 @@ service cloud.firestore {
       }
       // Même forme que Note dans src/model.ts ; les tailles sont très au-dessus de l'usage normal.
       function valid(n) {
-        return n.keys().hasOnly(['type', 'title', 'text', 'url', 'tags', 'pinned', 'createdAt', 'updatedAt'])
+        return n.keys().hasOnly(['type', 'title', 'text', 'url', 'tags', 'pinned', 'createdAt', 'updatedAt', 'expires'])
           && n.keys().hasAll(['type', 'title', 'text', 'url', 'tags', 'pinned', 'createdAt', 'updatedAt'])
           && n.type in ['lien', 'idee', 'note']
           && n.title is string && n.title.size() <= 500000
@@ -18,10 +18,15 @@ service cloud.firestore {
           && (n.url == '' || n.url.matches('^https?://.*'))
           && n.tags is list && n.tags.size() <= 1000
           && n.pinned is bool
-          && n.createdAt is number && n.updatedAt is number;
+          && n.createdAt is number && n.updatedAt is number
+          // Facultatif : AAAA-MM-JJ, ou vide quand la date a été effacée.
+          && n.get('expires', '').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})?$');
       }
       allow read, delete: if owner();
-      allow create, update: if owner() && valid(request.resource.data);
+      allow create: if owner() && valid(request.resource.data);
+      // Une ancienne version de Carnet réécrit la note sans sa date : refusé, plutôt que de perdre la date.
+      allow update: if owner() && valid(request.resource.data)
+        && (resource.data.get('expires', '') == '' || 'expires' in request.resource.data);
     }
   }
 }

@@ -23,6 +23,12 @@ Dans une note, `#cuisine` ajoute un tag et `#cuisine/desserts` un sous-tag. Une 
 
 Après la mise à jour qui apporte les sous-tags, recharger Carnet sur chaque appareil avant d'en créer : une ancienne version encore ouverte transforme `cuisine/desserts` en `cuisine-desserts` quand on y modifie la note.
 
+## Date d'expiration
+
+Facultative, pour tous les types : « Expiration » sous le champ de saisie, ou plus tard dans « Modifier ». Dès le jour choisi (heure de l'appareil), la note passe en rouge en tête de liste, avant les épinglées et quel que soit le tri ; dans l'arborescence, elle reste aussi dans ses tags. Repousser ou effacer la date la remet à sa place. Une date déjà passée met la note en alerte tout de suite. Carnet n'envoie pas de notification.
+
+Une ancienne version de Carnet encore ouverte ne peut plus modifier une note qui a une date : la base refuse, pour ne pas perdre la date. Recharger Carnet sur cet appareil suffit.
+
 ## Mettre à jour
 
 Le numéro de version est affiché en petit, en bas à droite. Quand une version plus récente est en ligne, un message « Nouvelle version de Carnet » apparaît à l'ouverture ou au retour dans l'application. « Mettre à jour » recharge la page ; la note en cours de saisie et les notes en attente d'envoi sont gardées.
