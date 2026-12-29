@@ -7,7 +7,7 @@ import './style.css';
 import * as capture from './capture';
 import { dump, restore } from './backup';
 import { configured, ephemeral, explain, login, logout, start } from './firebase';
-import { asUrl, clean, cleanTag, group, host, KIND, KINDS, label, newId, parse, safe, select, SORT, when, type Kind, type Note, type Sort } from './model';
+import { asUrl, byTag, clean, cleanTag, group, host, KIND, KINDS, label, lineage, merges, newId, parse, retag, safe, select, SORT, tree, under, when, type Branch, type Kind, type Note, type Sort } from './model';
 import { connect, settle, type Store } from './notes';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
@@ -23,16 +23,19 @@ const PATH = {
   x: '<path d="M6 6l12 12M18 6L6 18"/>', set: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/>',
   off: '<path d="M3 9.500a13 13 0 0 1 5-3M13 6a13 13 0 0 1 8 3.500M6.500 13a8 8 0 0 1 4-2M10 16.500a3 3 0 0 1 4 0M4 3l16 18"/>',
   ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', sync: '<path d="M5 11a7 7 0 0 1 12-4l2 2M19 13a7 7 0 0 1-12 4l-2-2M19 5v4h-4M5 19v-4h4"/>',
+  go: '<path d="M9 5.500l6.500 6.500L9 18.500"/>',
 };
 const ic = (k: keyof typeof PATH) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATH[k]}</svg>`;
 
 /* État */
-type Panel = 'capture' | 'edit' | 'settings' | 'import' | 'bye';
-interface Overlay { k: Panel; n?: Note; nt?: string; raw?: string; err?: string }
+type Panel = 'capture' | 'edit' | 'settings' | 'import' | 'bye' | 'retag';
+interface Overlay { k: Panel; n?: Note; tag?: string; nt?: string; raw?: string; err?: string }
 const PAGE = 200;
 const S = {
   notes: new Map<string, Note>(), pending: new Set<string>(), deleting: false, cached: true, loaded: false, fresh: new Set<string>(),
   q: '', type: '' as Kind | '', tag: '', sort: (Object.hasOwn(SORT, pref.get('sort')) ? pref.get('sort') : 'recent') as Sort, idea: false, max: PAGE,
+  // Branches dépliées, et repliées pendant une recherche. Jamais gardées sur l'appareil : ce sont des noms de tags.
+  view: pref.get('view') === 'tree' ? 'tree' : 'list', open: new Set<string>(), shut: new Set<string>(),
   ov: null as Overlay | null, mail: '', store: null as Store | null, relay: false, tags: [] as string[],
 };
 // Affiché dans la page d'un autre site, Carnet ne démarre pas (détournement de clic).
@@ -61,22 +64,42 @@ const remove = (n: Note) => { S.store!.del(n.id); toast('Note supprimée', 'Annu
 /* Écran principal */
 const linkTo = (u: string, t: string) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`;
 const rich = (s: string) => s.split(/(https?:\/\/[^\s<>"]+)/i).map((p, i) => i % 2 && safe(p) ? linkTo(safe(p), p) : esc(p)).join('');
-const card = (n: Note) => `<article class="n${S.fresh.has(n.id) ? ' new' : ''}" data-id="${esc(n.id)}"><div class="m">${ic(n.type)}<span>${esc(when(n, S.sort))}</span></div>
+// « at » distingue les copies d'une note affichée sous plusieurs tags.
+const card = (n: Note, at = '') => `<article class="n${S.fresh.has(n.id) ? ' new' : ''}" data-id="${esc(n.id)}" data-at="${esc(at)}"><div class="m">${ic(n.type)}<span>${esc(when(n, S.sort))}</span></div>
 <div><h3><button data-a="edit" title="Ouvrir et modifier">${esc(label(n))}</button></h3>${n.url ? `<p>${linkTo(n.url, host(n.url))}</p>` : ''}${n.text ? `<p class="cut">${rich(n.text)}</p>` : ''}
 ${n.tags.length || S.pending.has(n.id) ? `<div class="tg">${n.tags.map(t => `<button data-a="tag" data-k="${esc(t)}">#${esc(t)}</button>`).join('')}${S.pending.has(n.id) && !navigator.onLine ? '<b>En attente</b>' : ''}</div>` : ''}</div>
 <div class="acts"><button class="ib${n.pinned ? ' on' : ''}" data-a="pin" aria-pressed="${n.pinned}" aria-label="${n.pinned ? 'Désépingler' : 'Épingler'}" title="${n.pinned ? 'Désépingler' : 'Épingler'}">${ic('pin')}</button><button class="ib big" data-a="edit" aria-label="Modifier" title="Modifier">${ic('edit')}</button><button class="ib big" data-a="del" aria-label="Supprimer" title="Supprimer">${ic('bin')}</button></div></article>`;
+
+const pen = (t: string) => t && `<button class="ib" data-a="retag" data-k="${esc(t)}" aria-label="Renommer ou déplacer #${esc(t)}" title="Renommer ou déplacer">${ic('edit')}</button>`;
+const isOpen = (path: string) => S.q ? !S.shut.has(path) : S.open.has(path);
+function listed(found: Note[]) {
+  let left = S.max;
+  const cards = (l: Note[], at: string) => { const h = l.slice(0, Math.max(left, 0)).map(n => card(n, at)).join(''); left -= l.length; return h; };
+  const branch = (b: Branch): string => {
+    const on = isOpen(b.path);
+    return `<div class="br"><button class="bt" data-a="branch" data-k="${esc(b.path)}" aria-expanded="${on}">${ic('go')}<span>${b.path ? esc(b.name) : 'Sans tag'}</span><small>${b.count}</small></button>${pen(b.path)}</div>`
+      + (on ? `<div class="sub">${b.kids.map(branch).join('')}${cards(b.notes, b.path)}</div>` : '');
+  };
+  let h = '', g = '';
+  if (S.view === 'tree') h = tree(found).map(branch).join('');
+  else if (S.sort === 'tag') for (const b of byTag(found, S.tag)) { if (left > 0) h += `<div class="sec"><h2>${b.path ? '#' + esc(b.path) : 'Sans tag'}</h2>${pen(b.path)}</div>`; h += cards(b.notes, b.path); }
+  else { h = found.slice(0, left).map(n => { const k = group(n, S.sort), t = k !== g ? `<h2>${esc(k)}</h2>` : ''; g = k; return t + card(n); }).join(''); left -= found.length; }
+  return h + (left < 0 ? `<button class="alt" data-a="more">Afficher plus de notes</button>` : '');
+}
+/** Déplie l'arbre jusqu'à une note qu'on vient d'ajouter. */
+const reveal = (n: Note) => { for (const p of n.tags.length ? n.tags.flatMap(lineage) : ['']) S.open.add(p); };
 
 const shell = () => {
   root.innerHTML = `<header class="top"><div class="in"><h1 class="logo">Carnet</h1><div class="st" role="status"></div><button class="ib" data-a="settings" aria-label="Réglages">${ic('set')}</button></div></header>
 <form class="cmp in" id="new-form" autocomplete="off"><textarea class="fld" id="new" rows="1" placeholder="Écris une note ou colle un lien" aria-label="Nouvelle note ou lien"></textarea>
 <div class="row"><button type="button" class="chip" data-a="idea" aria-pressed="false">${ic('idee')}Idée</button><small></small><button class="go">Enregistrer</button></div></form>
 <div class="find"><div class="in"><div class="sr"><div class="sb">${ic('find')}<input class="fld" type="search" id="q" placeholder="Rechercher" aria-label="Rechercher"><button class="ib" data-a="clearq" aria-label="Effacer la recherche">${ic('x')}</button></div>
-<div class="sort"><select id="sort" aria-label="Trier par">${Object.entries(SORT).map(([k, l]) => `<option value="${k}"${k === S.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div><div class="chips"></div></div></div>
+<div class="sort"><select id="sort" aria-label="Trier par">${Object.entries(SORT).map(([k, l]) => `<option value="${k}"${k === S.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>${seg([['list', 'Liste'], ['tree', 'Arborescence']], S.view, 'view')}<div class="chips"></div></div></div>
 <main class="list in"></main>`;
 };
 const hint = () => {
   const v = $<HTMLTextAreaElement>('#new').value;
-  $('.cmp small').textContent = v.trim() ? 'Sera rangé dans : ' + KINDS[parse(v, S.idea).type] : '#mot = tag';
+  $('.cmp small').textContent = v.trim() ? 'Sera rangé dans : ' + KINDS[parse(v, S.idea).type] : '#tag/sous-tag';
 };
 function status() {
   const p = S.pending.size, busy = p || S.deleting;
@@ -85,29 +108,28 @@ function status() {
 }
 function countTags() {
   const count = new Map<string, number>();
-  for (const n of S.notes.values()) for (const t of n.tags) count.set(t, (count.get(t) || 0) + 1);
+  for (const n of S.notes.values()) for (const t of new Set(n.tags.flatMap(lineage))) count.set(t, (count.get(t) || 0) + 1);
   S.tags = [...count.keys()].sort((a, b) => count.get(b)! - count.get(a)! || a.localeCompare(b, 'fr'));
 }
 function render() {
   if (!S.store || S.relay || win) return;
   const af = document.activeElement as HTMLElement | null;
-  const key = af && root.contains(af) && af.dataset.a ? [af.closest<HTMLElement>('.n')?.dataset.id || '', af.dataset.a, af.dataset.k || ''] : null;
+  const key = af && root.contains(af) && af.dataset.a ? [af.closest<HTMLElement>('.n')?.dataset.id || '', af.dataset.a, af.dataset.k || '', af.closest<HTMLElement>('.n')?.dataset.at || ''] : null;
   status(); hint();
   $('[data-a=idea]').ariaPressed = String(S.idea);
   $('[data-a=clearq]').hidden = !S.q;
-  const all = [...S.notes.values()];
+  for (const b of root.querySelectorAll<HTMLElement>('[data-a=view]')) b.ariaPressed = String(b.dataset.k === S.view);
+  const all = [...S.notes.values()], flat = S.view === 'list';
   if (S.tag && !S.tags.includes(S.tag)) S.tag = '';
   const chips = $('.chips'), left = chips.scrollLeft;
   chips.innerHTML = [['', 'Tout'], ...Object.entries(KINDS)].map(([k, l]) => `<button class="chip" data-a="type" data-k="${k}" aria-pressed="${S.type === k}">${l} ${k ? all.filter(n => n.type === k).length : all.length}</button>`).join('')
-    + (S.tags.length ? '<hr>' : '') + S.tags.map(t => `<button class="chip" data-a="tag" data-k="${esc(t)}" aria-pressed="${S.tag === t}">#${esc(t)}</button>`).join('');
+    + (!flat || !S.tags.length ? '' : '<hr>' + S.tags.map(t => `<button class="chip" data-a="tag" data-k="${esc(t)}" aria-pressed="${S.tag === t}">#${esc(t)}</button>`).join(''));
   chips.scrollLeft = left;
-  const found = select(all, S);
-  let g = '';
-  $('.list').innerHTML = found.slice(0, S.max).map(n => { const k = group(n, S.sort), h = k !== g ? `<h2>${esc(k)}</h2>` : ''; g = k; return h + card(n); }).join('')
-    + (found.length > S.max ? `<button class="alt" data-a="more">Afficher plus de notes</button>` : '')
+  $('.list').classList.toggle('tree', !flat);
+  $('.list').innerHTML = listed(select(all, S))
     || (all.length ? `<div class="none"><h3>Aucun résultat</h3><p>Rien ne correspond à cette recherche.</p><button class="alt" data-a="clear">Tout afficher</button></div>`
       : S.loaded ? `<div class="none"><h3>Carnet vide</h3><p>Écris une première note ou colle un lien juste au-dessus.</p></div>` : `<div class="none"><p>Chargement des notes…</p></div>`);
-  if (key) [...root.querySelectorAll<HTMLElement>('[data-a]')].find(b => (b.closest<HTMLElement>('.n')?.dataset.id || '') === key[0] && b.dataset.a === key[1] && (b.dataset.k || '') === key[2])?.focus({ preventScroll: true });
+  if (key) [...root.querySelectorAll<HTMLElement>('[data-a]')].find(b => (b.closest<HTMLElement>('.n')?.dataset.id || '') === key[0] && b.dataset.a === key[1] && (b.dataset.k || '') === key[2] && (b.closest<HTMLElement>('.n')?.dataset.at || '') === key[3])?.focus({ preventScroll: true });
 }
 const show = () => { S.q = S.type = S.tag = ''; S.max = PAGE; $<HTMLInputElement>('#q').value = ''; };
 
@@ -118,7 +140,7 @@ const fld = (f: string, l: string, v: string, x = '') => `<label class="l">${l}<
 const area = (f: string, l: string, v: string, r: number) => `<label class="l">${l}<textarea class="fld" id="f-${f}" data-f="${f}" rows="${r}">${esc(v)}</textarea></label>`;
 const errBox = () => S.ov!.err ? `<div class="err" role="alert">${esc(S.ov!.err)}</div>` : '';
 const tagsUI = (n: Note) => `<div class="tags"><b>Tags</b><div class="wrap">${[...new Set([...n.tags, ...S.tags.slice(0, 12)])].map(t => `<button type="button" class="chip" data-a="ttag" data-k="${esc(t)}" aria-pressed="${n.tags.includes(t)}">#${esc(t)}</button>`).join('')}</div>
-<div class="row nw"><input class="fld" id="f-nt" data-f="nt" value="${esc(S.ov!.nt || '')}" placeholder="Nouveau tag" aria-label="Nouveau tag"><button type="button" class="alt" data-a="addtag">Ajouter</button></div></div>`;
+<div class="row nw"><input class="fld" id="f-nt" data-f="nt" value="${esc(S.ov!.nt || '')}" placeholder="Nouveau tag, ou tag/sous-tag" aria-label="Nouveau tag"><button type="button" class="alt" data-a="addtag">Ajouter</button></div></div>`;
 const kinds = Object.entries(KIND) as [string, string][];
 const base = () => location.origin + location.pathname;
 const VIEWS: Record<Panel, () => string> = {
@@ -131,8 +153,9 @@ const VIEWS: Record<Panel, () => string> = {
 <section><h3>Compte</h3><p>${esc(S.mail)}<span class="hint">${ephemeral ? 'Rien n’est gardé sur cet appareil après fermeture.' : 'Une copie des notes est gardée ici pour les lire sans réseau.'}</span></p><div><button class="alt" data-a="logout">Se déconnecter</button></div></section>`,
   import: () => `${head('Importer')}<p>Choisis un fichier exporté, ou colle son contenu.</p><input type="file" id="file" accept=".json,application/json" aria-label="Fichier de sauvegarde">${area('raw', 'Contenu', S.ov!.raw || '', 6)}${errBox()}<footer><button class="alt" data-a="settings">Retour</button><button class="go" data-a="doimport">Importer</button></footer>`,
   bye: () => `${head('Se déconnecter ?')}<p>${S.pending.size > 1 ? S.pending.size + ' notes ne sont pas encore synchronisées et seront perdues.' : 'Une modification n’est pas encore synchronisée et sera perdue.'}</p><footer><button class="alt" data-a="close">Rester</button><button class="go" data-a="logoutYes">Se déconnecter</button></footer>`,
+  retag: () => { const all = [...S.notes.values()], from = S.ov!.tag!, c = retag(all, from, from).length, sub = S.tags.some(t => t !== from && under(t, from)); return `${head('Renommer ou déplacer')}<p>#${esc(from)}<span class="hint">${c > 1 ? c + ' notes concernées' : '1 note concernée'}${sub ? ', sous-tags compris' : ''}.</span></p>${fld('nt', 'Nouveau nom', S.ov!.nt || '', 'autocapitalize="none" autocomplete="off" aria-describedby="retag-hint"')}<span class="hint" id="retag-hint">Pour le ranger dans un autre tag, écris par exemple autre-tag/${esc(from.split('/').pop())}.</span>${errBox()}<div class="err" id="merge" role="status" ${merges(all, from, cleanTag(S.ov!.nt || '')) ? '' : 'hidden'}>Ce tag existe déjà : les deux seront réunis.</div><footer><button class="alt" data-a="close">Annuler</button><button class="go" data-a="doretag">Renommer</button></footer>`; },
 };
-const NAME: Record<Panel, string> = { capture: 'Ajouter à Carnet', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter' };
+const NAME: Record<Panel, string> = { retag: 'Renommer ou déplacer', capture: 'Ajouter à Carnet', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter' };
 let from: HTMLElement | null = null;
 function draw(first = false) {
   const f = document.activeElement?.id, top = slot.querySelector('.sh')?.scrollTop || 0;
@@ -162,7 +185,7 @@ async function keep() {
   grabTag(); const o = S.ov!, n = o.n!; o.err = '';
   if (!n.title.trim() && !n.text.trim() && !n.url) { o.err = 'Écris au moins un titre ou une note.'; return draw(); }
   if (S.relay) { if (!await ask('put', n)) { o.err = 'Aucun onglet Carnet ne répond. Ouvre Carnet, puis réessaie.'; return draw(); } }
-  else put(n);
+  else { put(n); reveal(n); }
   capture.done();
   if (win) return closeWindow('Rangé dans Carnet');
   S.ov = null; draw(); toast('Rangé dans Carnet');
@@ -184,7 +207,26 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
   idea: () => { S.idea = !S.idea; render(); },
   type: b => { S.type = b.dataset.k as Kind; S.max = PAGE; render(); },
   tag: b => { const t = b.dataset.k!, inNote = !!b.closest('.n'); S.tag = !inNote && S.tag === t ? '' : t; S.max = PAGE; render(); if (inNote) { scrollTo({ top: 0 }); root.querySelector('.chips [data-a=tag][aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); } },
-  clearq: () => { S.q = ''; const i = $<HTMLInputElement>('#q'); i.value = ''; render(); i.focus(); },
+  view: b => { S.view = b.dataset.k!; pref.set('view', S.view); S.tag = ''; S.max = PAGE; render(); },
+  branch: b => { const p = b.dataset.k!, s = S.q ? S.shut : S.open; if (!s.delete(p)) s.add(p); render(); },
+  retag: b => open('retag', { tag: b.dataset.k!, nt: b.dataset.k! }),
+  doretag: () => {
+    const o = S.ov!, from = o.tag!, to = cleanTag(o.nt || ''); o.err = '';
+    if (!to) { o.err = 'Écris un nom de tag.'; return draw(); }
+    if (to === from) return close();
+    const done = retag([...S.notes.values()], from, to), old = done.map(n => S.notes.get(n.id)!), was = S.tag;
+    // Sans passer par put : ranger un tag ne compte pas comme une modification de la note.
+    for (const n of done) S.store!.put(n);
+    const move = (t: string) => under(t, from) ? to + t.slice(from.length) : t;
+    S.open = new Set([...S.open].flatMap(p => p && move(p) !== p ? lineage(move(p)) : [p])); for (const p of lineage(to).slice(0, -1)) S.open.add(p);
+    close();
+    if (was) S.tag = move(was); // après close() : ce rendu ne connaît pas encore le nouveau nom
+    toast(`#${to} : ${done.length > 1 ? done.length + ' notes modifiées' : '1 note modifiée'}`, 'Annuler', () => {
+      for (const { id, tags } of old) { const n = S.notes.get(id); if (n) S.store!.put({ ...n, tags }); }
+      if (was && S.tag === move(was)) S.tag = was;
+    });
+  },
+  clearq: () => { S.q = ''; S.shut.clear(); const i = $<HTMLInputElement>('#q'); i.value = ''; render(); i.focus(); },
   clear: () => { show(); render(); }, more: () => { S.max += PAGE; render(); },
   pin: (_, n) => { put({ ...n!, pinned: !n!.pinned }); toast(n!.pinned ? 'Note désépinglée' : 'Note épinglée en haut'); },
   del: (_, n) => remove(n!), edit: (_, n) => open('edit', { n: { ...n!, tags: [...n!.tags] } }),
@@ -235,10 +277,10 @@ const grow = (t: HTMLTextAreaElement) => { t.style.height = 'auto'; t.style.heig
 document.addEventListener('input', e => {
   const t = e.target as HTMLInputElement;
   if (t.id === 'new') { grow(e.target as HTMLTextAreaElement); hint(); }
-  else if (t.id === 'q') { S.q = t.value; S.max = PAGE; render(); }
+  else if (t.id === 'q') { S.q = t.value; S.shut.clear(); S.max = PAGE; render(); }
   else if (t.dataset.f && S.ov) {
     const f = t.dataset.f;
-    if (f === 'nt' || f === 'raw') S.ov[f] = t.value;
+    if (f === 'nt' || f === 'raw') { S.ov[f] = t.value; if (S.ov.k === 'retag') $('#merge').hidden = !merges([...S.notes.values()], S.ov.tag!, cleanTag(t.value)); }
     else if (f === 'pinned') S.ov.n!.pinned = t.checked;
     else S.ov.n![f as 'title' | 'text' | 'url'] = t.value;
   }
@@ -253,7 +295,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.ov) return close();
   if (e.key !== 'Enter' || e.isComposing) return;
   if (t.id === 'new' && !e.shiftKey && matchMedia('(hover:hover)').matches) { e.preventDefault(); t.form!.requestSubmit(); }
-  if (t.id === 'f-nt') { e.preventDefault(); A.addtag(t); }
+  if (t.id === 'f-nt') { e.preventDefault(); A[S.ov!.k === 'retag' ? 'doretag' : 'addtag'](t); }
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
@@ -261,7 +303,7 @@ document.addEventListener('submit', e => {
   const t = $<HTMLTextAreaElement>('#new'), n = parse(t.value, S.idea);
   if (!n.title && !n.text && !n.url) { toast(n.tags.length ? 'Ajoute un texte avec le tag' : 'Écris d’abord une note ou colle un lien'); return t.focus(); }
   t.value = ''; grow(t); S.idea = false; show();
-  put({ ...n, id: newId(), pinned: false, createdAt: Date.now(), updatedAt: 0 });
+  const made = { ...n, id: newId(), pinned: false, createdAt: Date.now(), updatedAt: 0 }; reveal(made); put(made);
   toast({ lien: 'Lien enregistré', idee: 'Idée enregistrée', note: 'Note enregistrée' }[n.type] + (navigator.onLine ? '' : ', envoi au retour du réseau'));
 });
 for (const ev of ['online', 'offline']) addEventListener(ev, () => { if (S.loaded) render(); });

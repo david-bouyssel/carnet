@@ -45,7 +45,16 @@ a{color:inherit;text-underline-offset:3px;overflow-wrap:anywhere}
 input[type=search]::-webkit-search-cancel-button{display:none}
 .chips{display:flex;gap:7px;overflow-x:auto;padding:8px 3px;scrollbar-width:none}
 .chips hr{border:0;border-left:1.5px solid var(--rule);margin:4px 3px;flex:none}
+.find .seg{margin-top:9px}.find .seg button{min-height:38px}
 .list{padding-bottom:90px}
+.sec{display:flex;align-items:flex-end;gap:4px}.sec h2{overflow-wrap:anywhere}.sec .ib,.br .ib{color:var(--soft)}.sec .ib{margin-bottom:-5px}
+.br{display:flex;align-items:center;border-bottom:1px solid var(--rule)}
+.bt{flex:1;display:flex;align-items:center;gap:9px;min-height:48px;text-align:left;font-weight:600}
+.bt:hover{background:var(--wash)}.bt span{overflow-wrap:anywhere}.bt small{font-size:14px;font-weight:500;color:var(--soft)}
+.bt[aria-expanded=true] svg{transform:rotate(90deg)}
+.sub{margin-left:9px;padding-left:17px;border-left:2px solid var(--or)}
+.tree{padding-top:8px}.tree .n{grid-template-columns:20px minmax(0,1fr) auto;column-gap:10px;padding:5px 0;align-items:center}
+.tree .n::before,.tree .m span,.tree .cut,.tree .tg button{display:none}.tree .m{padding:0}.tree>.alt{margin-left:0}
 .list h2{font-size:15px;font-weight:700;padding:22px 0 6px 74px}
 .list>.alt{margin:20px 0 0 74px}
 .n{display:grid;grid-template-columns:58px minmax(0,1fr) auto;column-gap:16px;border-bottom:1px solid var(--rule);padding:11px 0;position:relative}
@@ -66,7 +75,7 @@ input[type=search]::-webkit-search-cancel-button{display:none}
 .none{padding:44px 0 0 74px}.none p{color:var(--soft);margin:4px 0 14px}
 @media(max-width:599px){
 .acts .big{display:none}.n{grid-template-columns:44px minmax(0,1fr) auto;column-gap:14px}.n::before{left:50px}
-.list h2,.none{padding-left:58px}.list>.alt{margin-left:58px}.logo{font-size:20px}.top .in{padding-block:4px 6px}}
+.list h2,.none{padding-left:58px}.list>.alt{margin-left:58px}.sub{padding-left:11px}.sub .sub .sub .sub{margin-left:0;padding-left:8px}.logo{font-size:20px}.top .in{padding-block:4px 6px}}
 
 .login{min-height:100dvh;background:var(--wash);display:grid;place-items:center;padding:24px 16px}
 .login form,.login .box{background:var(--paper);border-radius:14px;padding:24px;width:100%;max-width:400px;display:grid;gap:14px}
