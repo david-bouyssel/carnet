@@ -19,7 +19,7 @@ jobs:
       # dans main qui change l'application. Pour passer à 0.2.0 : écrire 0.2 et mettre dans
       # DEPUIS le dernier commit de main avant cette fusion.
       - name: Calculer la version
-        env: { SERIE: "0.1", DEPUIS: 5b740ca }
+        env: { SERIE: "0.1", DEPUIS: fa9c813 }
         run: |
           n=$(git rev-list --count --first-parent "$DEPUIS..HEAD" -- . ':!*.md' ':!tests' ':!.github' ':!firestore.rules' ':!firebase.json')
           test "$n" -ge 1
