@@ -10,11 +10,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm test
+      # Version affichée dans Carnet : 0.1.0, puis le dernier chiffre monte de 1 à chaque fusion
+      # dans main qui change l'application. Pour passer à 0.2.0 : écrire 0.2 et mettre dans
+      # DEPUIS le dernier commit de main avant cette fusion.
+      - name: Calculer la version
+        env: { SERIE: "0.1", DEPUIS: 5b740ca }
+        run: |
+          n=$(git rev-list --count --first-parent "$DEPUIS..HEAD" -- . ':!*.md' ':!tests' ':!.github' ':!firestore.rules' ':!firebase.json')
+          test "$n" -ge 1
+          echo "VITE_VERSION=$SERIE.$((n - 1))" | tee -a "$GITHUB_ENV"
       - run: npm run build
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with: { path: dist }
