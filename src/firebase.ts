@@ -32,10 +32,24 @@ async function wipe(d: Firestore) {
   return false;
 }
 
+/** Une copie des notes est-elle encore sur cet appareil ? */
+async function hasCopy() {
+  try { return (await indexedDB.databases()).some(d => d.name?.startsWith('firestore/') && d.name.includes(`/${app!.options.projectId}/`)); }
+  catch { return false; }
+}
+
 export async function start(cb: (u: User | null) => void) {
   // Un effacement resté inachevé à la déconnexion se termine ici, avant toute lecture.
   if (flag.get() && await wipe(openDb())) { location.reload(); return; }
-  onAuthStateChanged(auth!, cb);
+  onAuthStateChanged(auth!, async u => {
+    // Session fermée à distance (mot de passe changé, compte désactivé) : la copie
+    // locale ne doit pas lui survivre. Si l'effacement a déjà échoué, on n'insiste pas.
+    if (!u && !flag.get() && await hasCopy() && !auth!.currentUser) {
+      flag.set(true);
+      if (flag.get()) { location.reload(); return; }
+    }
+    cb(auth!.currentUser);
+  });
 }
 
 export async function login(mail: string, pw: string, eph: boolean) {

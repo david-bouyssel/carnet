@@ -28,6 +28,11 @@ describe('partage', () => {
   it('favori : la sélection reste du texte', () => expect(p({ win: '1', title: 'T', url: 'https://a.fr', text: 'voir https://b.fr' })).toMatchObject({ url: 'https://a.fr/', text: 'voir https://b.fr' }));
   it('rien à enregistrer', () => { expect(p({})).toBeNull(); expect(p({ win: '1' })).toBeNull(); });
   it('le code du favori est valide', () => expect(() => new Function(bookmarklet('https://a.fr/carnet/').slice(11))).not.toThrow());
+  it('le favori n’ouvre qu’une adresse sans contenu', () => {
+    let url = '';
+    new Function('document', 'location', 'getSelection', 'window', 'addEventListener', bookmarklet('https://a.fr/carnet/').slice(11))({ title: 'Secret' }, { href: 'https://b.fr/?jeton=1' }, () => 'choisi', { open: (u: string) => { url = u; return {}; } }, () => {});
+    expect(url).toBe('https://a.fr/carnet/?win=1');
+  });
 });
 describe('recherche et tri', () => {
   const L = [n({ id: 'a', title: 'Étagère', createdAt: 1, updatedAt: 9, tags: ['maison'] }), n({ id: 'b', type: 'lien', title: 'banane', url: 'https://z.fr', createdAt: 3, updatedAt: 3 }), n({ id: 'c', type: 'idee', title: 'Zoo', createdAt: 2, updatedAt: 2, pinned: true }), n({ id: 'd', type: 'lien', title: 'Citron', url: 'https://www.b.fr', createdAt: 4, updatedAt: 4 })];
@@ -46,5 +51,6 @@ describe('recherche et tri', () => {
 describe('sauvegarde', () => {
   it('fait l’aller-retour', () => { const x = n({ id: 'abc', title: 'T', tags: ['a'], createdAt: 1000, updatedAt: 2000 }); expect(restore(dump([x]))).toEqual([x]); });
   it('refuse un contenu invalide', () => { for (const s of ['', '{}', 'x']) expect(() => restore(s)).toThrow('valide'); expect(() => restore('[1,{"type":"constructor","title":"x"}]')).toThrow('Aucune'); });
+  it('une date aberrante ne bloque pas l’export', () => { for (const v of ['1e300', '-9e15', '"zzz"']) expect(() => dump(restore(`[{"type":"note","title":"x","createdAt":${v},"updatedAt":${v}}]`))).not.toThrow(); });
   it('neutralise lien et identifiant douteux', () => { const [x] = restore('[{"id":"../a","type":"lien","title":"x","url":"javascript:1"}]'); expect(x.url).toBe(''); expect(x.id).toMatch(/^[a-z0-9]+$/); });
 });
