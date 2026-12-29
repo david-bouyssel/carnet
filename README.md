@@ -12,6 +12,16 @@ Adresse : https://david-bouyssel.github.io/carnet/
 
 **PC partagé ou professionnel** : cocher « Ne rien garder sur cet appareil » à la connexion. Le favori s'utilise alors avec un onglet Carnet ouvert.
 
+## Ranger
+
+Dans une note, `#cuisine` ajoute un tag et `#cuisine/desserts` un sous-tag. Une note peut avoir plusieurs tags, donc apparaître à plusieurs endroits. Toucher un tag filtre la liste ; `#cuisine` montre aussi ses sous-tags.
+
+- **Par tag** : choisir « Tag » dans le menu de tri. La liste est groupée par tag, « Sans tag » à la fin.
+- **En arbre** : choisir « Arborescence » sous la recherche. Les branches se déplient, avec le nombre de notes. Une recherche déplie tout.
+- **Renommer ou déplacer** : le crayon à côté d'un tag change son nom sur toutes les notes, sous-tags compris. Renommer `desserts` en `cuisine/desserts` le range dans `cuisine`. Si le nom existe déjà, les deux tags sont réunis. « Annuler » s'affiche quelques secondes.
+
+Après la mise à jour qui apporte les sous-tags, recharger Carnet sur chaque appareil avant d'en créer : une ancienne version encore ouverte transforme `cuisine/desserts` en `cuisine-desserts` quand on y modifie la note.
+
 ## Sauvegarder et restaurer
 
 Réglages → Exporter télécharge un fichier JSON. Réglages → Importer le relit : une note déjà présente est remplacée, pas dupliquée.

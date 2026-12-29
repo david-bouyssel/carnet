@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bookmarklet, fromParams } from '../src/capture';
 import { dump, restore } from '../src/backup';
-import { cleanTag, group, parse, safe, select, type Note } from '../src/model';
+import { byTag, cleanTag, group, merges, parse, retag, safe, select, tree, type Branch, type Note } from '../src/model';
 
 const p = (o: Record<string, string>) => fromParams(new URLSearchParams(o));
 const n = (o: Partial<Note>): Note => ({ id: 'x', type: 'note', title: '', text: '', url: '', tags: [], pinned: false, createdAt: 0, updatedAt: 0, ...o });
@@ -16,6 +16,10 @@ describe('saisie', () => {
   it('ne prend pas une ancre d’adresse pour un tag', () => expect(parse('https://a.fr/x#partie', false)).toMatchObject({ url: 'https://a.fr/x#partie', tags: [] }));
   it('respecte Idée et les accents des tags', () => expect(parse('Un truc #été\nsuite', true)).toMatchObject({ type: 'idee', title: 'Un truc', text: 'suite', tags: ['été'] }));
   it('nettoie un tag', () => expect(cleanTag(' #Mon Tag ! ')).toBe('mon-tag'));
+  it('accepte les sous-tags', () => {
+    expect(cleanTag('#Cuisine / Mes desserts !')).toBe('cuisine/mes-desserts'); expect(cleanTag('/a//b/')).toBe('a/b'); expect(cleanTag(' / ')).toBe('');
+    expect(parse('Tarte #Cuisine/Desserts #vite', false)).toMatchObject({ title: 'Tarte', tags: ['cuisine/desserts', 'vite'] });
+  });
   it('refuse les liens dangereux', () => { expect(safe('javascript:alert(1)')).toBe(''); expect(safe('data:text/html,x')).toBe(''); });
 });
 describe('partage', () => {
@@ -48,8 +52,32 @@ describe('recherche et tri', () => {
     expect([28, 27, 24, 2].map(d => group(at(d), 'recent', now))).toEqual(['Aujourd’hui', 'Hier', 'Ces derniers jours', 'Décembre 2026']);
   });
 });
+describe('tags imbriqués', () => {
+  const L = [n({ id: 'a', tags: ['cuisine/desserts', 'cuisine'] }), n({ id: 'b', tags: ['cuisine/plats', 'maison'] }), n({ id: 'c', tags: ['cuisine-rapide'] }), n({ id: 'd' }), n({ id: 'e', tags: ['voyage/été/plage'] })];
+  const draw = (l: Branch[]): string => l.map(b => `${b.name}${b.count}[${b.notes.map(x => x.id).join('')}](${draw(b.kids)})`).join(' ');
+  it('le filtre prend les sous-tags, pas les noms voisins', () => expect(select(L, { ...all, tag: 'cuisine' }).map(x => x.id).join('')).toBe('ab'));
+  it('forme l’arbre et compte chaque note une fois', () => {
+    expect(draw(tree(L))).toBe('cuisine2[a](desserts1[a]() plats1[b]()) cuisine-rapide1[c]() maison1[b]() voyage1[](été1[](plage1[e]())) 1[d]()');
+    expect(tree([])).toEqual([]);
+  });
+  it('groupe par tag, sans section vide', () => {
+    expect(byTag(L).map(b => b.path)).toEqual(['cuisine', 'cuisine/desserts', 'cuisine/plats', 'cuisine-rapide', 'maison', 'voyage/été/plage', '']);
+    expect(byTag(select(L, { ...all, tag: 'cuisine' }), 'cuisine').map(b => b.path)).toEqual(['cuisine', 'cuisine/desserts', 'cuisine/plats']);
+  });
+  it('renomme avec les sous-tags, sans toucher au reste', () => {
+    const tags = (from: string, to: string) => retag(L, from, to).map(x => x.id + ':' + x.tags).join(' ');
+    expect(tags('cuisine', 'miam')).toBe('a:miam/desserts,miam b:miam/plats,maison');
+    expect(tags('cuisine/desserts', 'cuisine')).toBe('a:cuisine');
+    expect(tags('maison', 'maison/salon')).toBe('b:cuisine/plats,maison/salon');
+    expect(L[0].tags).toEqual(['cuisine/desserts', 'cuisine']);
+  });
+  it('signale une réunion de tags', () => {
+    expect(merges(L, 'maison', 'cuisine')).toBe(true); expect(merges(L, 'cuisine', 'cuisine/desserts')).toBe(false);
+    expect(merges(L, 'voyage/été', 'voyage')).toBe(false); expect(merges(L, 'maison', 'cui')).toBe(false); expect(merges(L, 'maison', '')).toBe(false);
+  });
+});
 describe('sauvegarde', () => {
-  it('fait l’aller-retour', () => { const x = n({ id: 'abc', title: 'T', tags: ['a'], createdAt: 1000, updatedAt: 2000 }); expect(restore(dump([x]))).toEqual([x]); });
+  it('fait l’aller-retour', () => { const x = n({ id: 'abc', title: 'T', tags: ['a', 'b/c'], createdAt: 1000, updatedAt: 2000 }); expect(restore(dump([x]))).toEqual([x]); });
   it('refuse un contenu invalide', () => { for (const s of ['', '{}', 'x']) expect(() => restore(s)).toThrow('valide'); expect(() => restore('[1,{"type":"constructor","title":"x"}]')).toThrow('Aucune'); });
   it('une date aberrante ne bloque pas l’export', () => { for (const v of ['1e300', '-9e15', '"zzz"']) expect(() => dump(restore(`[{"type":"note","title":"x","createdAt":${v},"updatedAt":${v}}]`))).not.toThrow(); });
   it('neutralise lien et identifiant douteux', () => { const [x] = restore('[{"id":"../a","type":"lien","title":"x","url":"javascript:1"}]'); expect(x.url).toBe(''); expect(x.id).toMatch(/^[a-z0-9]+$/); });
