@@ -1,5 +1,5 @@
 // Bout en bout, à lancer avec `npm run test:e2e` (émulateurs Firebase + Chromium de Playwright).
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
@@ -134,6 +134,27 @@ try {
   for (const p of [pc, ph]) ok('sans débordement', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await ph.emulateMedia({ colorScheme: 'dark' }); await shot(ph, 'tel-sombre');
   const m = await pc.evaluate(async () => (await fetch(document.querySelector('link[rel=manifest]').href)).json()); ok('manifest : partage', m.share_target.params.text === 'text' && m.icons.length === 3);
+
+  // Mise à jour : une vraie deuxième version remplace la première sur le serveur
+  const back = p => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))), bar = p => p.locator('#up .toast'), ver = p => p.locator('#ver').innerText();
+  await pro2.reload(); await login(pro2, true); await seen(card(pro2, 'Ma vidéo')); await synced(pro2);
+  for (const p of [pc, ph, pro2]) await p.evaluate(() => navigator.serviceWorker.ready);
+  await back(pc); await pc.waitForTimeout(1000); ok('même version : aucun message', await ver(pc) === 'dev' && await bar(pc).count() === 0);
+  await PH.setOffline(true); await ph.fill('#new', 'Jamais envoyée avant la mise à jour'); await ph.click('.cmp .go'); await seen(card(ph, 'Jamais envoyée'));
+  execFileSync('npx', ['vite', 'build', '--mode', 'emu', '--outDir', 'dist-emu'], { stdio: 'ignore', env: { ...process.env, VITE_VERSION: '0.1.1' } });
+  await pc.fill('#new', 'Phrase en cours #cui'); await pc.click('[data-a=idea]');
+  await back(pc); ok('message au retour dans l’application', await seen(bar(pc), 15000) && await ver(pc) === 'dev' && await pc.inputValue('#new') === 'Phrase en cours #cui'); await shot(pc, 'maj-pc');
+  await pc.click('[data-a=later]'); ok('« Plus tard » ferme le message', await bar(pc).count() === 0); await back(pc); ok('puis il revient', await seen(bar(pc)));
+  await pc.click('[data-a=update]'); ok('nouvelle version chargée', await seen(pc.locator('#ver', { hasText: '0.1.1' })) && await seen(card(pc, 'Ma vidéo')));
+  ok('saisie en cours gardée', await pc.inputValue('#new') === 'Phrase en cours #cui' && await pc.getAttribute('[data-a=idea]', 'aria-pressed') === 'true'); await pc.waitForTimeout(1000); ok('plus de message ensuite', await bar(pc).count() === 0);
+  const neuf = await PC.newPage(); await neuf.goto(URL_); await seen(card(neuf, 'Ma vidéo')); await neuf.waitForTimeout(500); ok('nouvel onglet à jour, sans message', await ver(neuf) === '0.1.1' && await bar(neuf).count() === 0 && await neuf.inputValue('#new') === ''); await neuf.close();
+  await PH.setOffline(false); await ph.reload(); ok('message à l’ouverture sur le téléphone', await seen(bar(ph), 15000)); await shot(ph, 'maj-tel');
+  await PH.setOffline(true); await ph.fill('#new', 'Deuxième en attente'); await ph.click('.cmp .go'); await seen(card(ph, 'Deuxième')); await ph.click('[data-a=update]');
+  ok('mise à jour hors connexion, note en attente gardée', await seen(ph.locator('#ver', { hasText: '0.1.1' })) && await seen(card(ph, 'Deuxième en attente')));
+  await PH.setOffline(false); ok('notes en attente envoyées ensuite', await seen(card(pc, 'Deuxième en attente'), 20000) && await seen(card(pc, 'Jamais envoyée'), 20000));
+  await back(pro2); ok('PC pro : reconnexion annoncée', await seen(bar(pro2).filter({ hasText: 'reconnecter' }), 15000));
+  await PRO.setOffline(true); await pro2.fill('#new', 'Seulement en mémoire'); await pro2.click('.cmp .go'); await pro2.click('[data-a=update]'); ok('PC pro : refuse tant qu’une note n’est pas envoyée', await seen(pro2.locator('#tz .toast', { hasText: 'Synchronisé' })) && await ver(pro2) === 'dev' && await card(pro2, 'Seulement').count() === 1);
+  await PRO.setOffline(false); ok('PC pro : note envoyée', await seen(card(pc, 'Seulement en mémoire'), 20000)); await synced(pro2); await pro2.fill('#new', 'Brouillon pro'); await pro2.click('[data-a=update]'); await login(pro2, true); ok('PC pro : à jour, saisie gardée', await seen(card(pro2, 'Seulement')) && await ver(pro2) === '0.1.1' && await pro2.inputValue('#new') === 'Brouillon pro');
 } catch (e) { console.error(e); bad++; }
 await b.close(); process.kill(-srv.pid);
 console.log('erreurs console', errs, 'échecs', bad);
