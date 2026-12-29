@@ -35,7 +35,8 @@ export function parse(raw: string, idea: boolean) {
 export function clean(id: string, d: any): Note | null {
   if (!d || typeof d !== 'object' || !Object.hasOwn(KIND, d.type)) return null;
   const str = (v: unknown) => typeof v === 'string' ? v : '';
-  const time = (v: unknown) => typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' ? Date.parse(v) || 0 : 0;
+  // 8,64e15 ms : au-delà, Date est invalide et ferait échouer l'export.
+  const time = (v: unknown) => typeof v === 'number' && Math.abs(v) <= 8.64e15 ? v : typeof v === 'string' ? Date.parse(v) || 0 : 0;
   const createdAt = time(d.createdAt) || Date.now();
   const n: Note = {
     id, type: d.type, title: str(d.title), text: str(d.text), url: safe(str(d.url)),

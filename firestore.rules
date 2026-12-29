@@ -2,9 +2,26 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid}/notes/{id} {
-      allow read, write: if request.auth != null
-        && request.auth.uid == uid
-        && uid == 'K4wdmaOcDlQYJh9ENtOZlQCrPLu2';
+      function owner() {
+        return request.auth != null
+          && request.auth.uid == uid
+          && uid == 'K4wdmaOcDlQYJh9ENtOZlQCrPLu2';
+      }
+      // Même forme que Note dans src/model.ts ; les tailles sont très au-dessus de l'usage normal.
+      function valid(n) {
+        return n.keys().hasOnly(['type', 'title', 'text', 'url', 'tags', 'pinned', 'createdAt', 'updatedAt'])
+          && n.keys().hasAll(['type', 'title', 'text', 'url', 'tags', 'pinned', 'createdAt', 'updatedAt'])
+          && n.type in ['lien', 'idee', 'note']
+          && n.title is string && n.title.size() <= 500000
+          && n.text is string && n.text.size() <= 500000
+          && n.url is string && n.url.size() <= 50000
+          && (n.url == '' || n.url.matches('^https?://.*'))
+          && n.tags is list && n.tags.size() <= 1000
+          && n.pinned is bool
+          && n.createdAt is number && n.updatedAt is number;
+      }
+      allow read, delete: if owner();
+      allow create, update: if owner() && valid(request.resource.data);
     }
   }
 }
