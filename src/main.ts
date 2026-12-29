@@ -6,6 +6,7 @@ import '@fontsource/playwrite-fr-moderne/latin-400.css';
 import './style.css';
 import * as capture from './capture';
 import { dump, restore } from './backup';
+import { links, plan, read, write, type Marks, type Plan } from './bookmarks';
 import { configured, ephemeral, explain, login, logout, start } from './firebase';
 import { asUrl, byTag, clean, cleanTag, group, host, KIND, KINDS, label, lineage, merges, newId, parse, retag, safe, select, SORT, tree, under, when, type Branch, type Kind, type Note, type Sort } from './model';
 import { connect, settle, type Store } from './notes';
@@ -29,8 +30,8 @@ const PATH = {
 const ic = (k: keyof typeof PATH) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATH[k]}</svg>`;
 
 /* État */
-type Panel = 'capture' | 'edit' | 'settings' | 'import' | 'bye' | 'retag' | 'del';
-interface Overlay { k: Panel; n?: Note; back?: Overlay; tag?: string; nt?: string; raw?: string; err?: string }
+type Panel = 'capture' | 'edit' | 'settings' | 'import' | 'bye' | 'retag' | 'del' | 'marks' | 'marked';
+interface Overlay { k: Panel; n?: Note; back?: Overlay; tag?: string; nt?: string; raw?: string; err?: string; marks?: Marks; file?: string; did?: Plan }
 const PAGE = 200;
 const S = {
   notes: new Map<string, Note>(), pending: new Set<string>(), deleting: false, cached: true, loaded: false, fresh: new Set<string>(),
@@ -166,22 +167,34 @@ const area = (f: string, l: string, v: string, r: number) => `<label class="l">$
 const errBox = () => S.ov!.err ? `<div class="err" role="alert">${esc(S.ov!.err)}</div>` : '';
 const tagsUI = (n: Note) => `<div class="tags"><b>Tags</b><div class="wrap">${[...new Set([...n.tags, ...S.tags.slice(0, 12)])].map(t => `<button type="button" class="chip" data-a="ttag" data-k="${esc(t)}" aria-pressed="${n.tags.includes(t)}">#${esc(t)}</button>`).join('')}</div>
 <div class="row nw"><input class="fld" id="f-nt" data-f="nt" value="${esc(S.ov!.nt || '')}" placeholder="Nouveau tag, ou tag/sous-tag" aria-label="Nouveau tag"><button type="button" class="alt" data-a="addtag">Ajouter</button></div></div>`;
+const num = (n: number) => n.toLocaleString('fr-FR');
+const DAILY = 18000; // un peu sous les 20 000 écritures quotidiennes de l'offre gratuite
 const kinds = Object.entries(KIND) as [string, string][];
 const base = () => location.origin + location.pathname;
 const VIEWS: Record<Panel, () => string> = {
   capture: () => { const n = S.ov!.n!; return `${head('Ajouter à Carnet')}${navigator.onLine ? '' : '<div class="err">Hors connexion : la note sera gardée ici, puis envoyée au retour du réseau.</div>'}${taken.old ? '<div class="err">Ce favori est ancien et laisse une trace dans l’historique. Remplace-le depuis Réglages → Installer Carnet.</div>' : ''}${errBox()}${fld('title', 'Titre', n.title)}${n.url ? `<span class="hint">${esc(host(n.url))}</span>` : ''}${area('text', 'Note', n.text, win ? 3 : 2)}${seg(kinds, n.type, 'ntype')}${tagsUI(n)}<footer><button class="alt l" data-a="close">Annuler</button><button class="go" data-a="keep">Enregistrer</button></footer>`; },
-  edit: () => { const n = S.ov!.n!; return `${head('Modifier')}${seg(kinds, n.type, 'ntype')}${fld('title', 'Titre', n.title)}${n.type === 'lien' || n.url ? fld('url', 'Lien', n.url, 'inputmode="url"') : ''}${errBox()}${area('text', 'Note', n.text, 4)}${tagsUI(n)}<label class="ck"><input type="checkbox" id="f-pinned" data-f="pinned" ${n.pinned ? 'checked' : ''}><span>Épingler en haut</span></label><footer><button class="alt l" data-a="delEdit">Supprimer</button><button class="alt" data-a="close">Annuler</button><button class="go" data-a="save">Enregistrer</button></footer>`; },
+  edit: () => { const n = S.ov!.n!; return `${head('Modifier')}${seg(kinds, n.type, 'ntype')}${fld('title', 'Titre', n.title)}${n.type === 'lien' || n.url ? fld('url', 'Lien', n.url, 'inputmode="url"') : ''}${errBox()}${area('text', 'Note', n.text, 4)}${tagsUI(n)}<label class="ck"><input type="checkbox" id="f-pinned" data-f="pinned" ${n.pinned ? 'checked' : ''}><span>Épingler en haut</span></label><span class="hint">Date d’ajout : ${esc(new Date(n.createdAt).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' }))}</span><footer><button class="alt l" data-a="delEdit">Supprimer</button><button class="alt" data-a="close">Annuler</button><button class="go" data-a="save">Enregistrer</button></footer>`; },
   settings: () => `${head('Réglages')}<section><h3>Apparence</h3>${seg([['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']], pref.get('theme') || 'auto', 'theme')}</section>
 <section><h3>Sauvegarde</h3><div class="row"><button class="alt" data-a="export">Exporter</button><button class="alt" data-a="import">Importer</button></div></section>
+<section><h3>Favoris du navigateur</h3><p class="hint">Les liens seulement, dans un fichier que Firefox et Chrome savent lire. Un dossier correspond à un tag.</p><div class="row"><button class="alt" data-a="markout">Exporter les liens</button><button class="alt" data-a="marks">Importer des favoris</button></div></section>
 <section><h3>Installer Carnet</h3><div><details><summary>Sur Android</summary><ol><li>Ouvre cette page dans Chrome.</li><li>Menu ⋮, puis « Ajouter à l’écran d’accueil » et « Installer ».</li><li>Carnet apparaît ensuite dans le menu Partager.</li></ol></details>
 <details><summary>Sur PC</summary><ol><li>Affiche la barre de favoris : Ctrl + Maj + B.</li><li>Fais glisser ce bouton dans la barre :<br><a class="fav" data-a="favinfo" href="${esc(capture.bookmarklet(base()))}">+ Carnet</a></li><li>Clique dessus sur n’importe quelle page pour l’enregistrer.</li></ol><p class="hint">Glisser ne marche pas ? Crée un favori à la main et colle ce code à la place de l’adresse.</p><div class="row bad"><button class="alt" data-a="favcopy">Copier le code du favori</button></div><br></details></div></section>
 <section><h3>Compte</h3><p>${esc(S.mail)}<span class="hint">${ephemeral ? 'Rien n’est gardé sur cet appareil après fermeture.' : 'Une copie des notes est gardée ici pour les lire sans réseau.'}</span></p><div><button class="alt" data-a="logout">Se déconnecter</button></div></section>`,
   import: () => `${head('Importer')}<p>Choisis un fichier exporté, ou colle son contenu.</p><input type="file" id="file" accept=".json,application/json" aria-label="Fichier de sauvegarde">${area('raw', 'Contenu', S.ov!.raw || '', 6)}${errBox()}<footer><button class="alt" data-a="settings">Retour</button><button class="go" data-a="doimport">Importer</button></footer>`,
+  marks: () => {
+    const { marks: m, err } = S.ov!, p = m && plan(m.marks, S.notes.values()), n = p ? p.add.length + p.grow.length : 0;
+    const li = (c: number, one: string, many: string) => c ? `<li>${c > 1 ? num(c) + ' ' + many : '1 ' + one}</li>` : '';
+    const top = p ? tree(p.add.concat(p.grow.map(g => ({ ...S.notes.get(g.id)!, tags: g.tags })))).filter(b => b.path) : [];
+    return `${head('Importer des favoris')}<div><details><summary>Obtenir le fichier</summary><ol><li>Firefox : Ctrl + Maj + O, puis « Importation et sauvegarde » et « Exporter les marque-pages au format HTML ».</li><li>Chrome : Ctrl + Maj + O, puis ⋮ en haut à droite et « Exporter les favoris ».</li></ol></details></div>
+<input type="file" id="marks-file" accept=".html,.htm,text/html" aria-label="Fichier de favoris">${S.ov!.file ? `<span class="hint">Fichier lu : ${esc(S.ov!.file)}</span>` : ''}${errBox()}${!p ? '' : `<div role="status"><b>${n ? 'Ce qui va changer' : 'Rien à importer'}</b><ul>${li(p.add.length, 'lien ajouté', 'liens ajoutés')}${li(p.grow.length, 'lien déjà dans Carnet reçoit des tags', 'liens déjà dans Carnet reçoivent des tags')}${li(p.same, 'lien déjà dans Carnet, inchangé', 'liens déjà dans Carnet, inchangés')}${li(m.skipped, 'favori ignoré : ce n’est pas une page web', 'favoris ignorés : ce ne sont pas des pages web')}</ul>${top.length ? `<p class="hint">Tags : ${top.slice(0, 30).map(b => `#${esc(b.name)} (${num(b.count)})`).join(', ')}${top.length > 30 ? ` et ${num(top.length - 30)} autres` : ''}</p>` : ''}</div>${n > DAILY ? `<div class="err">La base gratuite accepte 20 000 écritures par jour. La suite partira les jours suivants : garde Carnet ouvert ou rouvre-le.</div>` : ''}`}
+<footer><button class="alt" data-a="settings">Retour</button><button class="go" data-a="domarks" ${n && !err ? '' : 'disabled'}>Importer</button></footer>`;
+  },
+  marked: () => { const { add, grow } = S.ov!.did!; return `${head('Import terminé')}<p>${[add.length && (add.length > 1 ? num(add.length) + ' liens ajoutés' : '1 lien ajouté'), grow.length && (grow.length > 1 ? num(grow.length) + ' liens complétés' : '1 lien complété')].filter(Boolean).join(', ')}.<span class="hint">${ephemeral ? 'Garde cette page ouverte jusqu’à ce que « Synchronisé » s’affiche en haut.' : navigator.onLine ? 'L’envoi vers tes autres appareils continue en arrière-plan.' : 'Hors connexion : l’envoi se fera au retour du réseau.'} L’import ne peut plus être annulé une fois ce panneau fermé.</span></p><footer><button class="alt" data-a="undomarks">Annuler l’import</button><button class="go" data-a="close">Terminé</button></footer>`; },
   bye: () => `${head('Se déconnecter ?')}<p>${S.pending.size > 1 ? S.pending.size + ' notes ne sont pas encore synchronisées et seront perdues.' : 'Une modification n’est pas encore synchronisée et sera perdue.'}</p><footer><button class="alt" data-a="close">Rester</button><button class="go" data-a="logoutYes">Se déconnecter</button></footer>`,
   del: () => `${head('Supprimer cette note ?')}<p class="cut">« ${esc(label(S.ov!.n!))} »</p><span class="hint">Tu pourras encore annuler pendant quelques secondes.</span><footer><button class="alt" data-a="close">Annuler</button><button class="go" data-a="delYes">Supprimer</button></footer>`,
   retag: () => { const all = [...S.notes.values()], from = S.ov!.tag!, c = retag(all, from, from).length, sub = S.tags.some(t => t !== from && under(t, from)); return `${head('Renommer ou déplacer')}<p>#${esc(from)}<span class="hint">${c > 1 ? c + ' notes concernées' : '1 note concernée'}${sub ? ', sous-tags compris' : ''}.</span></p>${fld('nt', 'Nouveau nom', S.ov!.nt || '', 'autocapitalize="none" autocomplete="off" aria-describedby="retag-hint"')}<span class="hint" id="retag-hint">Pour le ranger dans un autre tag, écris par exemple autre-tag/${esc(from.split('/').pop())}.</span>${errBox()}<div class="err" id="merge" role="status" ${merges(all, from, cleanTag(S.ov!.nt || '')) ? '' : 'hidden'}>Ce tag existe déjà : les deux seront réunis.</div><footer><button class="alt" data-a="close">Annuler</button><button class="go" data-a="doretag">Renommer</button></footer>`; },
 };
-const NAME: Record<Panel, string> = { retag: 'Renommer ou déplacer', capture: 'Ajouter à Carnet', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter', del: 'Supprimer cette note ?' };
+const NAME: Record<Panel, string> = { retag: 'Renommer ou déplacer', capture: 'Ajouter à Carnet', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter', marks: 'Importer des favoris', marked: 'Import terminé', del: 'Supprimer cette note ?' };
 let from: HTMLElement | null = null;
 function draw(first = false) {
   const f = document.activeElement?.id, top = slot.querySelector('.sh')?.scrollTop || 0;
@@ -228,6 +241,13 @@ function close() {
   if (from?.isConnected) from.focus({ preventScroll: true });
 }
 
+function download(text: string, type: string, name: string, ext: string) {
+  const d = new Date(), a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = `${name}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.${ext}`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 /* Actions */
 const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
   settings: () => open('settings'), import: () => open('import'), close: () => close(),
@@ -271,16 +291,31 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
   keep: () => void keep(),
   theme: b => { const t = b.dataset.k!; pref.set('theme', t === 'auto' ? '' : t); theme(t); draw(); },
   export: () => {
-    const d = new Date(), a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([dump([...S.notes.values()])], { type: 'application/json' }));
-    a.download = `carnet-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    download(dump([...S.notes.values()]), 'application/json', 'carnet', 'json');
     toast(S.notes.size > 1 ? S.notes.size + ' notes exportées' : S.notes.size + ' note exportée');
   },
   doimport: () => {
     let list: Note[]; try { list = restore(S.ov!.raw || ''); } catch (e) { S.ov!.err = (e as Error).message; return draw(); }
     for (const n of list) S.store!.put(n);
     close(); toast(list.length > 1 ? list.length + ' notes importées' : '1 note importée');
+  },
+  marks: () => open('marks'),
+  markout: () => {
+    const all = [...S.notes.values()], n = links(all).length;
+    if (!n) return toast('Aucun lien à exporter');
+    download(write(all), 'text/html', 'carnet-favoris', 'html');
+    toast(n > 1 ? num(n) + ' liens exportés' : '1 lien exporté');
+  },
+  domarks: () => {
+    const did = plan(S.ov!.marks!.marks, S.notes.values());
+    // Sans passer par put : gagner un tag ne compte pas comme une modification de la note.
+    S.store!.many([...did.add, ...did.grow.map(g => { const n = S.notes.get(g.id)!; return { ...n, tags: [...n.tags, ...g.tags] }; })]);
+    S.ov = { k: 'marked', did }; draw(true);
+  },
+  undomarks: () => {
+    const { add, grow } = S.ov!.did!;
+    S.store!.many(grow.flatMap(g => { const n = S.notes.get(g.id); return n ? [{ ...n, tags: n.tags.filter(t => !g.tags.includes(t)) }] : []; }), add.map(n => n.id));
+    close(); toast('Import annulé');
   },
   again: () => location.reload(),
   update, later: () => { up.innerHTML = ''; },
@@ -318,6 +353,12 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target as HTMLInputElement;
   if (t.id === 'sort') { S.sort = t.value as Sort; pref.set('sort', S.sort); S.max = PAGE; render(); }
+  else if (t.id === 'marks-file' && t.files?.[0]) void t.files[0].text().then(x => {
+    const o = S.ov; if (o?.k !== 'marks') return;
+    o.err = ''; o.marks = undefined; o.file = t.files![0].name;
+    try { o.marks = read(x); } catch (e) { o.err = (e as Error).message; }
+    draw();
+  }, () => toast('Ce fichier ne peut pas être lu'));
   else if (t.id === 'file' && t.files?.[0]) void t.files[0].text().then(x => { if (S.ov?.k === 'import') { S.ov.raw = x; S.ov.err = ''; draw(); } });
 });
 document.addEventListener('keydown', e => {

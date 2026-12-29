@@ -89,6 +89,23 @@ try {
   await pc.setInputFiles('#file', { name: 's.json', mimeType: 'application/json', buffer: Buffer.from(json) }); await pc.waitForFunction(() => document.querySelector('#f-raw').value.length > 50); await pc.click('[data-a=doimport]'); await synced(pc);
   ok('réimport sans doublon', await pc.locator('.n').count() === total); await shot(pc, 'pc');
 
+  // Favoris du navigateur
+  const favs = `<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Barre personnelle</H3><DL><p><DT><H3>Recettes</H3><DL><p>
+<DT><H3>Pains &amp; Co</H3><DL><p><DT><A HREF="https://exemple.org/pain" ADD_DATE="1600000000">Pain</A></DL><p>${Array.from({ length: 40 }, (_, i) => `<DT><A HREF="https://favori.test/${i}" ADD_DATE="1600000000">&lt;img src=x onerror=alert(1)&gt; ${i}</A>`).join('\n')}</DL><p></DL><p><DT><A HREF="javascript:alert(1)">Piège</A></DL>`;
+  const pick = async (p, text) => { await p.click('[data-a=settings]'); await p.click('[data-a=marks]'); await p.setInputFiles('#marks-file', { name: 'f.html', mimeType: 'text/html', buffer: Buffer.from(text) }); };
+  await pick(pc, 'zzz'); ok('favoris : autre fichier refusé', await seen(pc.locator('.sh .err')) && await pc.locator('[data-a=domarks]').isDisabled()); await pc.keyboard.press('Escape');
+  await pick(pc, favs); const recap = await pc.locator('.sh ul').innerText();
+  ok('favoris : aperçu sans rien écrire', /40 liens ajoutés/.test(recap) && /1 lien déjà dans Carnet reçoit/.test(recap) && /1 favori ignoré/.test(recap) && await card(pc, 'onerror').count() === 0); await shot(pc, 'favoris-apercu');
+  await pc.click('[data-a=domarks]'); ok('favoris : importés partout', await seen(pc.locator('.sh', { hasText: '40 liens ajoutés, 1 lien complété' })) && await seen(ph.locator('.chips [data-k=lien]', { hasText: 'Liens 44' }), 20000)); await shot(pc, 'favoris-fini');
+  ok('favoris : tags ajoutés, titre gardé', await seen(card(ph, 'exemple.org').filter({ hasText: '#recettes/pains-co' }).filter({ hasText: '#cuisine' }))); await shot(ph, 'favoris-liste-tel');
+  ok('favoris : titres en texte brut', await pc.locator('.n img').count() === 0 && await card(pc, '<img src=x').count() === 40);
+  await pc.click('[data-a=undomarks]'); ok('favoris : import annulé partout', await gone(ph.locator('.n', { hasText: '#recettes' }), 20000) && await pc.locator('.n').count() === total); await synced(pc);
+  await PH.setOffline(true); await pick(ph, favs); await shot(ph, 'favoris-tel'); await ph.click('[data-a=domarks]'); ok('favoris : import hors connexion', await seen(ph.locator('.st', { hasText: '41 en attente' }))); await ph.click('[data-a=undomarks]'); await gone(card(ph, 'onerror')); await PH.setOffline(false); await synced(ph); await pc.waitForTimeout(1000); await gone(card(pc, 'onerror')); await synced(pc); // le PC voit passer l'import du téléphone, puis son annulation
+  await pc.click('[data-a=settings]'); await shot(pc, 'reglages-favoris'); const [fav] = await Promise.all([pc.waitForEvent('download'), pc.click('[data-a=markout]')]), html = readFileSync(await fav.path(), 'utf8'); await pc.keyboard.press('Escape');
+  ok('favoris : export des liens seuls', /^carnet-favoris-\d{4}-\d\d-\d\d\.html$/.test(fav.suggestedFilename()) && html.includes('<H3>cuisine</H3>') && html.includes('https://exemple.org/pain') && !/Étagère|avion<\/A>.*Écrite|Écrite en avion/.test(html));
+  await pick(pc, html); await seen(pc.locator('.sh ul')); await shot(pc, 'favoris-reimport'); ok('favoris : réimport sans changement', await seen(pc.locator('.sh', { hasText: 'Rien à importer' })) && await pc.locator('[data-a=domarks]').isDisabled()); await pc.keyboard.press('Escape');
+  await card(pc, 'Étagère').locator('.acts [data-a=edit]').click(); ok('date d’ajout dans la fiche', await seen(pc.locator('.sh', { hasText: /Date d’ajout : \d+ \S+ \d{4}/ }))); await shot(pc, 'fiche'); await pc.keyboard.press('Escape');
+
   // Vérification de la session qui traîne : jamais d'écran blanc
   await pc.route(/:9099/, async r => { await new Promise(x => setTimeout(x, 7000)); await r.continue().catch(() => {}); });
   await pc.reload(); ok('session lente : ouverture annoncée', await seen(pc.locator('.wait', { hasText: 'Ouverture de Carnet' }))); ok('session lente : « Réessayer » proposé', await seen(pc.locator('.wait [data-a=again]'))); await shot(pc, 'attente');

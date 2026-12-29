@@ -123,5 +123,6 @@ export function group(n: Note, sort: Sort, now = new Date()) {
 export const when = (n: Note, sort: Sort) => {
   const t = new Date(sort === 'edited' ? n.updatedAt : n.createdAt), y = new Date(); y.setDate(y.getDate() - 1);
   if ([new Date().toDateString(), y.toDateString()].includes(t.toDateString())) return t.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  return t.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
+  // Les favoris importés datent souvent d'autres années.
+  return t.toLocaleDateString('fr-FR', t.getFullYear() === new Date().getFullYear() ? { day: 'numeric', month: 'short' } : { month: 'short', year: 'numeric' });
 };
