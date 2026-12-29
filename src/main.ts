@@ -282,6 +282,7 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
     for (const n of list) S.store!.put(n);
     close(); toast(list.length > 1 ? list.length + ' notes importées' : '1 note importée');
   },
+  again: () => location.reload(),
   update, later: () => { up.innerHTML = ''; },
   favinfo: () => toast('Fais glisser ce bouton dans ta barre de favoris'),
   favcopy: () => navigator.clipboard.writeText(capture.bookmarklet(base())).then(() => toast('Code copié'), () => toast('Copie refusée par le navigateur')),
@@ -377,27 +378,34 @@ if (framed) {
   root.innerHTML = '<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Carnet s’ouvre seulement dans son propre onglet.</p></div></div>';
 } else if (!configured) {
   root.innerHTML = '<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Configuration à compléter : ajoute les valeurs Firebase dans <b>src/config.ts</b>.</p></div></div>';
-} else void start(async user => {
-  if (leaving) return;
-  if (!user) {
-    if (conn) return location.reload();
-    if (win && await ask('ask', cap!)) { S.relay = true; return openCapture(); }
-    return loginScreen();
-  }
-  if (conn) return;
-  S.mail = user.email || '';
-  if (!ephemeral) void navigator.storage?.persist?.();
-  if (win) root.innerHTML = ''; else { shell(); resume(); if (stale && ephemeral) offer(); }
-  conn = connect(user.uid, v => {
-    S.notes = v.notes; S.pending = v.pending; S.deleting = v.deleting; S.cached = v.cached; S.loaded = S.loaded || !v.cached || v.notes.size > 0 || !navigator.onLine;
-    for (const id of v.arrived) { S.fresh.add(id); setTimeout(() => S.fresh.delete(id), 2400); }
-    const none = !S.tags.length;
-    countTags();
-    // Au démarrage par un partage, le panneau s'ouvre avant l'arrivée des tags connus.
-    if (none && S.tags.length && S.ov?.k === 'capture') draw();
-    render();
-  }, failure);
-  S.store = conn.store;
-  if (cap) openCapture(); else render();
-  if (taken.win && !win) toast('Cette page bloque le favori : colle son adresse ici');
-});
+} else {
+  // Firebase vérifie la session en ligne avant de répondre, parfois pendant plus de 30 secondes.
+  setTimeout(() => {
+    const w = root.querySelector('.wait'); if (!w) return;
+    w.innerHTML = '<div role="status"><p>L’ouverture prend plus de temps que d’habitude.</p><p class="hint">La connexion est peut-être lente. Tes notes gardées sur cet appareil ne risquent rien.</p></div><button class="alt" data-a="again">Réessayer</button>';
+  }, 5000);
+  void start(async user => {
+    if (leaving) return;
+    if (!user) {
+      if (conn) return location.reload();
+      if (win && await ask('ask', cap!)) { S.relay = true; return openCapture(); }
+      return loginScreen();
+    }
+    if (conn) return;
+    S.mail = user.email || '';
+    if (!ephemeral) void navigator.storage?.persist?.();
+    if (win) root.innerHTML = ''; else { shell(); resume(); if (stale && ephemeral) offer(); }
+    conn = connect(user.uid, v => {
+      S.notes = v.notes; S.pending = v.pending; S.deleting = v.deleting; S.cached = v.cached; S.loaded = S.loaded || !v.cached || v.notes.size > 0 || !navigator.onLine;
+      for (const id of v.arrived) { S.fresh.add(id); setTimeout(() => S.fresh.delete(id), 2400); }
+      const none = !S.tags.length;
+      countTags();
+      // Au démarrage par un partage, le panneau s'ouvre avant l'arrivée des tags connus.
+      if (none && S.tags.length && S.ov?.k === 'capture') draw();
+      render();
+    }, failure);
+    S.store = conn.store;
+    if (cap) openCapture(); else render();
+    if (taken.win && !win) toast('Cette page bloque le favori : colle son adresse ici');
+  });
+}

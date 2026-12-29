@@ -89,6 +89,11 @@ try {
   await pc.setInputFiles('#file', { name: 's.json', mimeType: 'application/json', buffer: Buffer.from(json) }); await pc.waitForFunction(() => document.querySelector('#f-raw').value.length > 50); await pc.click('[data-a=doimport]'); await synced(pc);
   ok('réimport sans doublon', await pc.locator('.n').count() === total); await shot(pc, 'pc');
 
+  // Vérification de la session qui traîne : jamais d'écran blanc
+  await pc.route(/:9099/, async r => { await new Promise(x => setTimeout(x, 7000)); await r.continue().catch(() => {}); });
+  await pc.reload(); ok('session lente : ouverture annoncée', await seen(pc.locator('.wait', { hasText: 'Ouverture de Carnet' }))); ok('session lente : « Réessayer » proposé', await seen(pc.locator('.wait [data-a=again]'))); await shot(pc, 'attente');
+  ok('session lente : les notes arrivent ensuite', await seen(card(pc, 'Étagère')) && await pc.locator('.wait').count() === 0); await pc.unroute(/:9099/); await synced(pc);
+
   // Tags et arborescence
   const heads = p => p.locator('.list h2').allInnerTexts(), rows = async p => (await p.locator('.bt').allInnerTexts()).map(t => t.replace(/\s+/g, ' ')).join(', ');
   await pc.selectOption('#sort', 'tag'); ok('liste groupée par tag', (await heads(pc)).join() === '#bois-clair,#cuisine,#maison,Sans tag' && await card(pc, 'Étagère').count() === 2); await shot(pc, 'par-tag');
