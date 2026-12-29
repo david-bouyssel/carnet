@@ -35,7 +35,9 @@ const S = {
   q: '', type: '' as Kind | '', tag: '', sort: (Object.hasOwn(SORT, pref.get('sort')) ? pref.get('sort') : 'recent') as Sort, idea: false, max: PAGE,
   ov: null as Overlay | null, mail: '', store: null as Store | null, relay: false, tags: [] as string[],
 };
-const taken = capture.take();
+// Affiché dans la page d'un autre site, Carnet ne démarre pas (détournement de clic).
+const framed = window.top !== window.self;
+const taken: capture.Taken = framed ? { note: null, win: false, old: false } : await capture.take();
 let cap = taken.note;
 const win = taken.win && !!cap;
 const theme = (t: string) => { if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; };
@@ -120,7 +122,7 @@ const tagsUI = (n: Note) => `<div class="tags"><b>Tags</b><div class="wrap">${[.
 const kinds = Object.entries(KIND) as [string, string][];
 const base = () => location.origin + location.pathname;
 const VIEWS: Record<Panel, () => string> = {
-  capture: () => { const n = S.ov!.n!; return `${head('Enregistré')}${navigator.onLine ? '' : '<div class="err">Hors connexion : gardé ici, envoyé dès le retour du réseau.</div>'}${fld('title', 'Titre', n.title)}${n.url ? `<span class="hint">${esc(host(n.url))}</span>` : ''}${area('text', 'Note', n.text, win ? 3 : 2)}${seg(kinds, n.type, 'ntype')}${tagsUI(n)}<footer><button class="alt l" data-a="undoCap">Annuler l’ajout</button><button class="go" data-a="close">Terminé</button></footer>`; },
+  capture: () => { const n = S.ov!.n!; return `${head('Ajouter à Carnet')}${navigator.onLine ? '' : '<div class="err">Hors connexion : la note sera gardée ici, puis envoyée au retour du réseau.</div>'}${taken.old ? '<div class="err">Ce favori est ancien et laisse une trace dans l’historique. Remplace-le depuis Réglages → Installer Carnet.</div>' : ''}${errBox()}${fld('title', 'Titre', n.title)}${n.url ? `<span class="hint">${esc(host(n.url))}</span>` : ''}${area('text', 'Note', n.text, win ? 3 : 2)}${seg(kinds, n.type, 'ntype')}${tagsUI(n)}<footer><button class="alt l" data-a="close">Annuler</button><button class="go" data-a="keep">Enregistrer</button></footer>`; },
   edit: () => { const n = S.ov!.n!; return `${head('Modifier')}${seg(kinds, n.type, 'ntype')}${fld('title', 'Titre', n.title)}${n.type === 'lien' || n.url ? fld('url', 'Lien', n.url, 'inputmode="url"') : ''}${errBox()}${area('text', 'Note', n.text, 4)}${tagsUI(n)}<label class="ck"><input type="checkbox" id="f-pinned" data-f="pinned" ${n.pinned ? 'checked' : ''}><span>Épingler en haut</span></label><footer><button class="alt l" data-a="delEdit">Supprimer</button><button class="alt" data-a="close">Annuler</button><button class="go" data-a="save">Enregistrer</button></footer>`; },
   settings: () => `${head('Réglages')}<section><h3>Apparence</h3>${seg([['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']], pref.get('theme') || 'auto', 'theme')}</section>
 <section><h3>Sauvegarde</h3><div class="row"><button class="alt" data-a="export">Exporter</button><button class="alt" data-a="import">Importer</button></div></section>
@@ -130,7 +132,7 @@ const VIEWS: Record<Panel, () => string> = {
   import: () => `${head('Importer')}<p>Choisis un fichier exporté, ou colle son contenu.</p><input type="file" id="file" accept=".json,application/json" aria-label="Fichier de sauvegarde">${area('raw', 'Contenu', S.ov!.raw || '', 6)}${errBox()}<footer><button class="alt" data-a="settings">Retour</button><button class="go" data-a="doimport">Importer</button></footer>`,
   bye: () => `${head('Se déconnecter ?')}<p>${S.pending.size > 1 ? S.pending.size + ' notes ne sont pas encore synchronisées et seront perdues.' : 'Une modification n’est pas encore synchronisée et sera perdue.'}</p><footer><button class="alt" data-a="close">Rester</button><button class="go" data-a="logoutYes">Se déconnecter</button></footer>`,
 };
-const NAME: Record<Panel, string> = { capture: 'Enregistré', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter' };
+const NAME: Record<Panel, string> = { capture: 'Ajouter à Carnet', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter' };
 let from: HTMLElement | null = null;
 function draw(first = false) {
   const f = document.activeElement?.id, top = slot.querySelector('.sh')?.scrollTop || 0;
@@ -145,26 +147,32 @@ function draw(first = false) {
 const open = (k: Panel, x: Partial<Overlay> = {}) => { if (!S.ov) from = document.activeElement as HTMLElement; tz.innerHTML = ''; S.ov = { k, ...x }; draw(true); };
 const grabTag = () => { const o = S.ov!, t = cleanTag(o.nt || ''); if (t && !o.n!.tags.includes(t)) o.n!.tags = [t, ...o.n!.tags]; o.nt = ''; };
 
-/* Capture : partage Android et favori PC */
-let saved = '';
-const sig = (n: Note) => JSON.stringify([n.title, n.text, n.type, n.tags]);
+/* Capture : partage Android et favori PC. N'importe quel site peut ouvrir ce
+   panneau : la note n'est écrite qu'après un clic sur « Enregistrer ». */
 async function closeWindow(m: string) {
   slot.innerHTML = `<div class="ov"><div class="sh"><h2>${esc(m)}</h2><p>Tu peux fermer cette fenêtre.</p></div></div>`;
   if (!S.relay) await settle(1500);
   window.close();
 }
 function openCapture() {
-  const n = cap!; cap = null; saved = sig(n);
-  put(n); capture.done();
-  open('capture', { n: { ...n, tags: [...n.tags] } });
+  const n = cap!; cap = null;
+  open('capture', { n });
+}
+async function keep() {
+  grabTag(); const o = S.ov!, n = o.n!; o.err = '';
+  if (!n.title.trim() && !n.text.trim() && !n.url) { o.err = 'Écris au moins un titre ou une note.'; return draw(); }
+  if (S.relay) { if (!await ask('put', n)) { o.err = 'Aucun onglet Carnet ne répond. Ouvre Carnet, puis réessaie.'; return draw(); } }
+  else put(n);
+  capture.done();
+  if (win) return closeWindow('Rangé dans Carnet');
+  S.ov = null; draw(); toast('Rangé dans Carnet');
 }
 function close() {
   const o = S.ov; if (!o) return;
   if (o.k === 'capture') {
-    grabTag();
-    if (sig(o.n!) !== saved) put({ ...o.n!, pinned: S.notes.get(o.n!.id)?.pinned || false });
-    if (win) { void closeWindow('Rangé dans Carnet'); return; }
-    toast('Rangé dans Carnet');
+    capture.done();
+    if (win) { void closeWindow('Ajout annulé'); return; }
+    toast('Ajout annulé');
   }
   S.ov = null; draw();
   if (from?.isConnected) from.focus({ preventScroll: true });
@@ -190,7 +198,7 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
     put(n); close(); toast('Modifications enregistrées');
   },
   delEdit: () => { const n = S.notes.get(S.ov!.n!.id) || S.ov!.n!; S.ov = null; draw(); remove(n); },
-  undoCap: () => { S.store!.del(S.ov!.n!.id); if (win) { void closeWindow('Ajout annulé'); return; } S.ov = null; draw(); toast('Ajout annulé'); },
+  keep: () => void keep(),
   theme: b => { const t = b.dataset.k!; pref.set('theme', t === 'auto' ? '' : t); theme(t); draw(); },
   export: () => {
     const d = new Date(), a = document.createElement('a');
@@ -216,7 +224,7 @@ async function bye() {
 
 document.addEventListener('click', e => {
   const t = e.target as HTMLElement;
-  if (t.classList.contains('ov') && !win) return close();
+  if (t.classList.contains('ov')) return S.ov?.k === 'capture' || win ? undefined : close(); // un toucher à côté ne perd pas une capture
   const b = t.closest<HTMLElement>('[data-a]'); if (!b) return;
   if (b instanceof HTMLAnchorElement) e.preventDefault();
   const id = b.closest<HTMLElement>('.n')?.dataset.id, n = id ? S.notes.get(id) : undefined;
@@ -260,7 +268,7 @@ for (const ev of ['online', 'offline']) addEventListener(ev, () => { if (S.loade
 
 /* Connexion */
 function loginScreen(err = '') {
-  root.innerHTML = `<div class="login"><form id="login-form"><h1 class="logo">Carnet</h1>${cap ? `<div class="err">« ${esc(label(cap))} » sera enregistré dès que tu es connecté.</div>` : ''}<div class="err" id="login-err" role="alert" ${err ? '' : 'hidden'}>${esc(err)}</div>
+  root.innerHTML = `<div class="login"><form id="login-form"><h1 class="logo">Carnet</h1>${cap ? `<div class="err">« ${esc(label(cap))} » sera proposé dès que tu es connecté.</div>` : ''}<div class="err" id="login-err" role="alert" ${err ? '' : 'hidden'}>${esc(err)}</div>
 <label class="l">E-mail<input class="fld" id="mail" type="email" autocomplete="username" required></label><label class="l">Mot de passe<input class="fld" id="pw" type="password" autocomplete="current-password" required></label>
 <label class="ck"><input type="checkbox" id="eph"><span>Ne rien garder sur cet appareil<span class="hint">Pour un PC partagé ou professionnel. Il faudra se reconnecter à chaque ouverture.</span></span></label><button class="go">Se connecter</button></form></div>`;
 }
@@ -270,41 +278,38 @@ async function signIn() {
   try { await login($<HTMLInputElement>('#mail').value.trim(), $<HTMLInputElement>('#pw').value, $<HTMLInputElement>('#eph').checked); }
   catch (e) { er.textContent = explain(e); er.hidden = false; b.disabled = false; }
 }
-const failure = (e: any) => toast(e?.code === 'permission-denied' ? 'Accès refusé par la base : vérifie l’UID dans les règles Firestore.' : `Erreur de la base (${e?.code || e}).`);
+const failure = (e: any) => toast(e?.code === 'permission-denied' ? 'Refusé par la base : vérifie l’UID dans les règles Firestore, ou la taille de la note.' : `Erreur de la base (${e?.code || e}).`);
 
 /* Avec « Ne rien garder », la fenêtre du favori n'a pas la session :
    elle confie la note à un onglet Carnet déjà ouvert. */
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('carnet') : null;
-let onAck: ((tags: string[]) => void) | null = null;
+let waiting: { id: string; ok: (tags: string[]) => void } | null = null;
 channel?.addEventListener('message', ({ data: m }) => {
   if (m?.k === 'bye') { if (conn) location.reload(); return; }
-  if (m?.k === 'ack' && cap && m.id === cap.id) return onAck?.(Array.isArray(m.tags) ? m.tags.map((t: unknown) => cleanTag(String(t))) : []);
+  if (m?.k === 'ack' && waiting && m.id === waiting.id) return waiting.ok(Array.isArray(m.tags) ? m.tags.map((t: unknown) => cleanTag(String(t))) : []);
   if (!conn || win || typeof m?.id !== 'string' || !/^[a-z0-9]{10,40}$/.test(m.id)) return;
-  if (m.k === 'put') { const n = clean(m.id, m.n); if (n) { conn.store.put(n); channel.postMessage({ k: 'ack', id: n.id, tags: S.tags.slice(0, 12) }); toast('Ajouté depuis le favori'); } }
-  if (m.k === 'del') { conn.store.del(m.id); toast('Ajout annulé'); }
+  if (m.k === 'put') { const n = clean(m.id, m.n); if (!n) return; put(n); toast('Ajouté depuis le favori'); }
+  else if (m.k !== 'ask') return;
+  channel.postMessage({ k: 'ack', id: m.id, tags: S.tags.slice(0, 12) });
 });
-const ask = () => new Promise<boolean>(r => {
-  if (!channel || !cap) return r(false);
-  const t = setTimeout(() => { onAck = null; r(false); }, 800);
-  onAck = tags => { clearTimeout(t); onAck = null; S.tags = tags; r(true); };
-  channel.postMessage({ k: 'put', id: cap.id, n: cap });
+const ask = (k: 'ask' | 'put', n: Note) => new Promise<boolean>(r => {
+  if (!channel) return r(false);
+  const t = setTimeout(() => { waiting = null; r(false); }, 800);
+  waiting = { id: n.id, ok: tags => { clearTimeout(t); waiting = null; S.tags = tags; r(true); } };
+  channel.postMessage(k === 'put' ? { k, id: n.id, n } : { k, id: n.id });
 });
 
 let conn: ReturnType<typeof connect> | null = null, leaving = false;
 if (win) document.body.classList.add('win');
-if (!configured) {
+if (framed) {
+  root.innerHTML = '<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Carnet s’ouvre seulement dans son propre onglet.</p></div></div>';
+} else if (!configured) {
   root.innerHTML = '<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Configuration à compléter : ajoute les valeurs Firebase dans <b>src/config.ts</b>.</p></div></div>';
 } else void start(async user => {
   if (leaving) return;
   if (!user) {
     if (conn) return location.reload();
-    if (win && await ask()) {
-      S.relay = true;
-      S.store = { put: n => channel!.postMessage({ k: 'put', id: n.id, n }), del: id => channel!.postMessage({ k: 'del', id }) };
-      saved = sig(cap!); const n = cap!; cap = null; capture.done();
-      open('capture', { n: { ...n, tags: [...n.tags] } });
-      return;
-    }
+    if (win && await ask('ask', cap!)) { S.relay = true; return openCapture(); }
     return loginScreen();
   }
   if (conn) return;
@@ -322,4 +327,5 @@ if (!configured) {
   }, failure);
   S.store = conn.store;
   if (cap) openCapture(); else render();
+  if (taken.win && !win) toast('Cette page bloque le favori : colle son adresse ici');
 });

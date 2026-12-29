@@ -51,24 +51,30 @@ try {
   await PH.setOffline(true); await ph.fill('#new', 'Écrite en avion'); await ph.click('.cmp .go');
   ok('en attente hors connexion', await seen(card(ph, 'avion').locator('b', { hasText: 'En attente' })) && (await ph.innerText('.st')).includes('1 en attente')); await shot(ph, 'offline');
   await ph.reload(); ok('s’ouvre hors connexion, note gardée', await seen(card(ph, 'avion')) && await seen(card(ph, 'Étagère')));
-  await ph.goto(URL_ + '?title=Partage%20avion&text=https%3A%2F%2Fexemple.org%2Favion'); ok('partage hors connexion', await seen(ph.locator('.sh', { hasText: 'Hors connexion' }))); await ph.click('.go[data-a=close]');
+  await ph.goto(URL_ + '?title=Partage%20avion&text=https%3A%2F%2Fexemple.org%2Favion'); ok('partage hors connexion', await seen(ph.locator('.sh', { hasText: 'Hors connexion' }))); await ph.click('.go[data-a=keep]');
   ok('le PC ne la voit pas encore', await card(pc, 'avion').count() === 0);
   await PH.setOffline(false); ok('envoyées au retour du réseau', await seen(card(pc, 'Écrite en avion'), 20000) && await seen(card(pc, 'Partage avion'), 20000));
 
   // Partage Android
   await ph.goto(URL_ + '?title=Ma%20vid%C3%A9o&text=https%3A%2F%2Fexemple.org%2Fvideo'); await seen(ph.locator('.sh')); await shot(ph, 'partage');
-  ok('adresse nettoyée', ph.url() === URL_); await ph.locator('.sh [data-k=cuisine]').click(); await ph.click('.go[data-a=close]');
+  await ph.waitForTimeout(800); ok('rien n’est écrit avant « Enregistrer »', await card(pc, 'Ma vidéo').count() === 0);
+  ok('adresse nettoyée', ph.url() === URL_); await ph.locator('.sh [data-k=cuisine]').click(); await ph.click('.go[data-a=keep]');
   ok('partage avec tag sur le PC', await seen(card(pc, 'Ma vidéo').filter({ hasText: '#cuisine' }))); await ph.reload(); await seen(card(ph, 'Ma vidéo')); await synced(ph);
   ok('pas de doublon au rechargement', await card(ph, 'Ma vidéo').count() === 1 && await ph.locator('.sh').count() === 0);
+
+  await ph.goto(URL_ + '?title=Note%20forg%C3%A9e&url=https%3A%2F%2Fexemple.org%2Fpiege'); await seen(ph.locator('.sh')); await ph.mouse.click(5, 5); ok('un toucher à côté garde la capture', await ph.locator('.sh').count() === 1);
+  await ph.click('.alt[data-a=close]'); await ph.reload(); await seen(card(ph, 'Ma vidéo')); await synced(ph); ok('capture annulée : ni écrite ni reproposée', await ph.locator('.sh').count() === 0 && await card(ph, 'forgée').count() === 0 && await card(pc, 'forgée').count() === 0);
 
   // Favori PC, vrai code du favori sur une autre page
   await pc.click('[data-a=settings]'); await pc.locator('summary', { hasText: 'Sur PC' }).click(); await shot(pc, 'reglages');
   const code = await pc.getAttribute('.fav', 'href'); await pc.keyboard.press('Escape');
+  const urls = []; PC.on('request', r => urls.push(r.url()));
   const web = await PC.newPage(); await web.route('http://page.test/**', r => r.fulfill({ contentType: 'text/html', body: '<title>Une &amp; page</title><p>phrase choisie</p>' })); await web.goto('http://page.test/a?b=1');
   await web.locator('p').click({ clickCount: 3 });
   let [pop] = await Promise.all([PC.waitForEvent('page'), web.evaluate(c => { (0, eval)(c); }, code.slice(11))]);
   ok('favori : fenêtre', await seen(pop.locator('.sh')) && await pop.inputValue('#f-title') === 'Une & page' && (await pop.inputValue('#f-text')).includes('phrase')); await shot(pop, 'favori');
-  await Promise.all([pop.waitForEvent('close'), pop.click('.go[data-a=close]')]); ok('favori : enregistré', await seen(card(ph, 'Une & page')));
+  await Promise.all([pop.waitForEvent('close'), pop.click('.go[data-a=keep]')]); ok('favori : enregistré', await seen(card(ph, 'Une & page')));
+  ok('favori : rien dans l’adresse', urls.includes(URL_ + '?win=1') && !urls.some(u => u.startsWith(URL_) && /page|phrase/.test(u)));
 
   // Sauvegarde
   await pc.click('[data-a=settings]'); const [dl] = await Promise.all([pc.waitForEvent('download'), pc.click('[data-a=export]')]);
@@ -81,16 +87,34 @@ try {
   const PRO = await ctx({ viewport: { width: 1000, height: 700 } }), pro = await PRO.newPage(); await pro.goto(URL_); await login(pro, true); ok('PC pro : notes visibles', await seen(card(pro, 'Ma vidéo')));
   const web2 = await PRO.newPage(); await web2.route('http://page.test/**', r => r.fulfill({ contentType: 'text/html', body: '<title>Vue au bureau</title>x' })); await web2.goto('http://page.test/');
   [pop] = await Promise.all([PRO.waitForEvent('page'), web2.evaluate(c => { (0, eval)(c); }, code.slice(11))]);
-  ok('PC pro : favori sans reconnexion', await seen(pop.locator('.sh', { hasText: 'Enregistré' }))); await pop.fill('#f-nt', 'bureau'); await Promise.all([pop.waitForEvent('close'), pop.click('.go[data-a=close]')]);
+  ok('PC pro : favori sans reconnexion', await seen(pop.locator('.sh', { hasText: 'Ajouter à Carnet' }))); await pop.fill('#f-nt', 'bureau'); await Promise.all([pop.waitForEvent('close'), pop.click('.go[data-a=keep]')]);
   ok('PC pro : note et tag reçus partout', await seen(card(ph, 'Vue au bureau').filter({ hasText: '#bureau' })) && await card(pro, 'Vue au bureau').count() === 1);
   const left = await pro.evaluate(async () => ({ dbs: (await indexedDB.databases()).map(d => d.name).filter(n => n.startsWith('firestore/')), ls: JSON.stringify(localStorage) + JSON.stringify(sessionStorage) }));
   await pro.close(); const pro2 = await PRO.newPage(); await pro2.goto(URL_); ok('PC pro : rien gardé après fermeture', await seen(pro2.locator('#login-form')) && left.dbs.length === 0 && !/bureau|vidéo|moi@/.test(left.ls));
-  await pro2.goto(URL_ + '?win=1&title=Sans%20onglet&url=https%3A%2F%2Fexemple.org'); ok('favori sans onglet : demande la connexion', await seen(pro2.locator('.err', { hasText: 'Sans onglet' }))); await login(pro2, true); ok('puis enregistre', await seen(pro2.locator('.sh', { hasText: 'Enregistré' })) && await seen(card(ph, 'Sans onglet')));
+  await pro2.goto(URL_ + '?win=1&title=Sans%20onglet&url=https%3A%2F%2Fexemple.org'); ok('favori sans onglet : demande la connexion', await seen(pro2.locator('.err', { hasText: 'Sans onglet' }))); await login(pro2, true); ok('ancien favori : proposé et signalé', await seen(pro2.locator('.sh .err', { hasText: 'ancien' }))); await pro2.click('.go[data-a=keep]'); ok('puis enregistre après accord', await seen(card(ph, 'Sans onglet')));
+
+  // Page isolée (COOP) : elle ne peut pas parler à Carnet, qui s'ouvre normalement
+  const iso = await PC.newPage(); await iso.route('**/isolee', r => r.fulfill({ contentType: 'text/html', headers: { 'Cross-Origin-Opener-Policy': 'same-origin' }, body: '<title>Isolee</title>x' })); await iso.goto('http://localhost:4173/isolee');
+  [pop] = await Promise.all([PC.waitForEvent('page'), iso.evaluate(c => { (0, eval)(c); }, code.slice(11))]);
+  ok('page isolée : Carnet s’ouvre avec un message', await seen(pop.locator('.toast', { hasText: 'bloque le favori' })) && await pop.locator('#new').count() === 1); await pop.close();
+
+  // Dans la page d'un autre site
+  const cadre = await PC.newPage(); await cadre.route('**/cadre', r => r.fulfill({ contentType: 'text/html', body: `<iframe src="${URL_}"></iframe>` })); await cadre.goto('http://localhost:4173/cadre');
+  ok('refuse de s’ouvrir dans un cadre', await seen(cadre.frameLocator('iframe').locator('.box', { hasText: 'propre onglet' })) && await cadre.frameLocator('iframe').locator('#new, #pw').count() === 0); await cadre.close();
 
   // Déconnexion
   await pc.click('[data-a=settings]'); await pc.click('[data-a=logout]'); ok('déconnexion', await seen(pc.locator('#login-form'))); await pc.waitForTimeout(500);
-  const rest = await pc.evaluate(async () => { const out = []; for (const d of await indexedDB.databases()) if (d.name.startsWith('firestore/')) { const db = await new Promise((r, j) => { const q = indexedDB.open(d.name); q.onsuccess = () => r(q.result); q.onerror = j; }); for (const s of db.objectStoreNames) if (/remoteDocuments|documentMutations/.test(s)) out.push(await new Promise(r => { const q = db.transaction(s).objectStore(s).count(); q.onsuccess = () => r(q.result); })); db.close(); } return out; });
+  const copies = p => p.evaluate(async () => { const out = []; for (const d of await indexedDB.databases()) if (d.name.startsWith('firestore/')) { const db = await new Promise((r, j) => { const q = indexedDB.open(d.name); q.onsuccess = () => r(q.result); q.onerror = j; }); for (const s of db.objectStoreNames) if (/remoteDocuments|documentMutations/.test(s)) out.push(await new Promise(r => { const q = db.transaction(s).objectStore(s).count(); q.onsuccess = () => r(q.result); })); db.close(); } return out; });
+  const rest = await copies(pc);
   ok('copie locale effacée', rest.every(x => x === 0)); await login(pc); ok('reconnexion', await seen(card(pc, 'Ma vidéo')));
+
+  // Téléphone perdu : session fermée à distance, deux onglets ouverts
+  const LOST = await ctx(), lost = await LOST.newPage(), lost2 = await LOST.newPage(); await lost.goto(URL_); await login(lost); await seen(card(lost, 'Ma vidéo')); await synced(lost); await lost2.goto(URL_); await seen(card(lost2, 'Ma vidéo'));
+  ok('copie locale présente avant', (await copies(lost)).some(x => x > 0));
+  const admin = body => fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-carnet/accounts:update', { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: UID, ...body }) });
+  await admin({ disableUser: true }); await lost.reload(); ok('compte désactivé : connexion demandée partout', await seen(lost.locator('#login-form')) && await seen(lost2.locator('#login-form'))); await lost.waitForTimeout(1500);
+  ok('compte désactivé : copie locale effacée', (await copies(lost)).every(x => x === 0)); await admin({ disableUser: false }); await login(lost); ok('reconnexion après réactivation', await seen(card(lost, 'Ma vidéo'))); await LOST.close();
+
   for (const p of [pc, ph]) ok('sans débordement', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await ph.emulateMedia({ colorScheme: 'dark' }); await shot(ph, 'tel-sombre');
   const m = await pc.evaluate(async () => (await fetch(document.querySelector('link[rel=manifest]').href)).json()); ok('manifest : partage', m.share_target.params.text === 'text' && m.icons.length === 3);
