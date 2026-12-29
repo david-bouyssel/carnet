@@ -33,6 +33,15 @@ Le dernier chiffre augmente tout seul à chaque fusion dans `main` qui change l'
 
 Réglages → Exporter télécharge un fichier JSON. Réglages → Importer le relit : une note déjà présente est remplacée, pas dupliquée.
 
+## Favoris du navigateur
+
+Réglages → Favoris du navigateur lit et écrit le fichier HTML de favoris commun à Firefox et Chrome.
+
+- **Importer** : un dossier devient un tag, un sous-dossier un sous-tag, et les tags de Firefox sont repris. Les noms suivent les règles des tags : « Mes recettes » devient `mes-recettes`. La barre personnelle et « Autres favoris » ne deviennent pas des tags. Un lien déjà dans Carnet garde son titre, son texte et sa date, et gagne seulement des tags. La date d'ajout du favori est gardée. Un aperçu s'affiche avant d'écrire, et l'import peut être annulé tant que le panneau de fin est ouvert.
+- **Exporter les liens** : seulement les notes de type Lien, sans leur texte, rangées dans des dossiers selon leurs tags. Un lien qui a plusieurs tags est copié dans chaque dossier ; réimporté, il redevient une seule note. Pour une sauvegarde complète, utiliser plutôt Réglages → Exporter.
+
+L'offre gratuite de Firestore accepte 20 000 écritures par jour : au-delà, l'envoi reprend les jours suivants.
+
 ## Sécurité
 
 - Le code et `src/config.ts` sont publics, les notes non : `firestore.rules` n'ouvre la base qu'à un seul compte. Après une modification de ce fichier, le recopier dans la console Firebase (Firestore → Règles → Publier) ; il n'est pas déployé automatiquement.

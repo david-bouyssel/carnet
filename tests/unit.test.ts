@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { bookmarklet, fromParams } from '../src/capture';
 import { dump, restore } from '../src/backup';
+import { plan, read, write } from '../src/bookmarks';
 import { byTag, cleanTag, group, merges, parse, retag, safe, select, tree, type Branch, type Note } from '../src/model';
 
 const p = (o: Record<string, string>) => fromParams(new URLSearchParams(o));
@@ -81,4 +82,53 @@ describe('sauvegarde', () => {
   it('refuse un contenu invalide', () => { for (const s of ['', '{}', 'x']) expect(() => restore(s)).toThrow('valide'); expect(() => restore('[1,{"type":"constructor","title":"x"}]')).toThrow('Aucune'); });
   it('une date aberrante ne bloque pas l’export', () => { for (const v of ['1e300', '-9e15', '"zzz"']) expect(() => dump(restore(`[{"type":"note","title":"x","createdAt":${v},"updatedAt":${v}}]`))).not.toThrow(); });
   it('neutralise lien et identifiant douteux', () => { const [x] = restore('[{"id":"../a","type":"lien","title":"x","url":"javascript:1"}]'); expect(x.url).toBe(''); expect(x.id).toMatch(/^[a-z0-9]+$/); });
+});
+describe('favoris du navigateur', () => {
+  // Tel que Firefox l'écrit : menu à la racine, puis barre personnelle et autres favoris, avec TAGS.
+  const FF = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<!-- <DT><A HREF="https://commentaire.fr">non</A> -->
+<TITLE>Bookmarks</TITLE><H1>Menu des marque-pages</H1>
+<DL><p>
+    <DT><A HREF="https://a.fr/?x=1&amp;y=2" ADD_DATE="1700000000" ICON="data:image/png;base64,AA>BB" TAGS="Lent,À lire">A &amp; &lt;b&gt;B&lt;/b&gt; &#39;c&#39;</A>
+    <HR>    <DT><A HREF="place:sort=8">Les plus visités</A>
+    <DT><A HREF="javascript:alert(1)">+ Carnet</A>
+    <DT><H3 ADD_DATE="1" PERSONAL_TOOLBAR_FOLDER="true">Barre personnelle</H3>
+    <DL><p>
+        <DT><A HREF="https://barre.fr/">Barre</A>
+        <DT><H3>Cuisine</H3>
+        <DL><p>
+            <DT><H3>Mes desserts / CI</H3>
+            <DL><p>
+                <DT><A HREF="https://t.fr/" ADD_DATE="1600000000">Tarte</A>
+            </DL><p>
+            <DT><A HREF="https://a.fr/?x=1&amp;y=2" ADD_DATE="1650000000">Autre titre</A>
+        </DL><p>
+        <DT><A HREF="https://fin.fr/">Fin</A>
+    </DL><p>
+    <DT><H3 UNFILED_BOOKMARKS_FOLDER="true">Autres marque-pages</H3>
+    <DL><p><DT><H3>★</H3><DL><p><DT><A HREF="https://etoile.fr/">E</A></DL><p></DL><p>
+</DL>`;
+  it('lit dossiers, tags et dates', () => {
+    const { marks, skipped } = read(FF); expect(skipped).toBe(2);
+    expect(marks.map(m => `${m.url} ${m.tags}`)).toEqual(['https://a.fr/?x=1&y=2 lent,à-lire,cuisine', 'https://barre.fr/ ', 'https://t.fr/ cuisine/mes-desserts-ci', 'https://fin.fr/ ', 'https://etoile.fr/ ']);
+    expect(marks[0]).toMatchObject({ title: "A & <b>B</b> 'c'", createdAt: 1650000000000 }); expect(marks[1].createdAt).toBe(0);
+  });
+  it('lit un fichier Chrome en CRLF et des dates en microsecondes', () => {
+    const { marks } = read('<!DOCTYPE NETSCAPE-Bookmark-file-1>\r\n<DL><p>\r\n<DT><H3 LAST_MODIFIED="0" PERSONAL_TOOLBAR_FOLDER="true">Barre de favoris</H3>\r\n<DL><p>\r\n<DT><H3>Dev</H3>\r\n<DL><p>\r\n<DT><A HREF="http://x.fr/" ADD_DATE="1700000000000000">X</A>\r\n</DL><p>\r\n</DL><p>\r\n</DL><p>');
+    expect(marks).toEqual([{ url: 'http://x.fr/', title: 'X', tags: ['dev'], createdAt: 1700000000000 }]);
+  });
+  it('refuse un autre fichier', () => { expect(() => read('[]')).toThrow('Firefox ou Chrome'); expect(() => read('<DL><p></DL>')).toThrow('Aucun lien'); });
+  it('complète un lien connu sans rien perdre, et ne change rien la deuxième fois', () => {
+    const old = n({ id: 'k', type: 'lien', title: 'Mon titre', text: 'gardé', url: 'https://a.fr/?x=1&y=2', tags: ['perso', 'lent'], createdAt: 5 }), { marks } = read(FF), p = plan(marks, [old], 99);
+    expect(p.grow).toEqual([{ id: 'k', tags: ['à-lire', 'cuisine'] }]); expect(p.add).toHaveLength(4); expect(p.add[0]).toMatchObject({ type: 'lien', createdAt: 99, updatedAt: 99 }); expect(p.add[1].createdAt).toBe(1600000000000);
+    expect(plan(marks, [{ ...old, tags: [...old.tags, ...p.grow[0].tags] }, ...p.add])).toMatchObject({ add: [], grow: [], same: 5 });
+  });
+  it('n’exporte que les liens, et l’aller-retour garde tout', () => {
+    const l = [n({ id: 'a', type: 'lien', title: 'A "x" <i> & \'y\'', url: 'https://a.fr/?q=%22&b=1', tags: ['cuisine/desserts', 'vite'], createdAt: 1700000000000 }), n({ id: 'b', type: 'lien', url: 'https://b.fr/', createdAt: 1600000000000 })];
+    const html = write([...l, n({ id: 'c', type: 'idee', title: 'Secret' }), n({ id: 'd', title: 'Privé', text: 'https://p.fr' })]);
+    expect(html).not.toMatch(/Secret|Privé|p\.fr|<i>/); expect(html.match(/a\.fr/g)).toHaveLength(2);
+    expect(read(html).marks.map(({ url, title, tags, createdAt }) => ({ url, title, tags, createdAt }))).toEqual([
+      { url: l[0].url, title: l[0].title, tags: l[0].tags, createdAt: l[0].createdAt }, { url: 'https://b.fr/', title: 'b.fr', tags: [], createdAt: 1600000000000 }]);
+  });
+  it('lit vite un gros fichier', () => { const t = Date.now(); expect(read('<DL>' + Array.from({ length: 20000 }, (_, i) => `<DT><A HREF="https://a.fr/${i}" ICON="data:${'A'.repeat(500)}">${i}</A>`).join('\n') + '</DL>').marks).toHaveLength(20000); expect(Date.now() - t).toBeLessThan(3000); });
 });
