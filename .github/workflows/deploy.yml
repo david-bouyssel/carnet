@@ -60,6 +60,7 @@ jobs:
       # Les règles d'abord : une nouvelle version peut écrire un champ que les anciennes règles refusent.
       - name: Publier les règles, puis le site
         id: firebase
+        shell: bash # avec pipefail : un échec de firebase arrête tout
         env:
           CARNET_CONFIG: ${{ vars.CARNET_CONFIG }}
           CLE: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
@@ -71,8 +72,9 @@ jobs:
           (umask 077; printf '%s' "$CLE" > "$GOOGLE_APPLICATION_CREDENTIALS")
           unset CLE
           npx firebase deploy --only firestore:rules --project "$projet" --non-interactive
-          npx firebase deploy --only hosting --project "$projet" --non-interactive
-          echo "url=https://$projet.web.app/" >> "$GITHUB_OUTPUT"
+          npx firebase deploy --only hosting --project "$projet" --non-interactive | tee "$RUNNER_TEMP/site.log"
+          # L'adresse ne reprend pas toujours l'identifiant du projet.
+          echo "url=$(grep -oE 'https://[a-z0-9-]+\.web\.app' "$RUNNER_TEMP/site.log" | tail -1)" >> "$GITHUB_OUTPUT"
   # Temporaire, comme la copie construite plus haut. Après la nouvelle adresse, pour ne jamais y renvoyer trop tôt.
   ancienne-adresse:
     needs: publier
