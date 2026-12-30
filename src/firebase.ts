@@ -4,8 +4,8 @@ import { clearIndexedDbPersistence, connectFirestoreEmulator, initializeFirestor
 import { firebaseConfig } from './config';
 
 const EMU = import.meta.env.MODE === 'emu';
-export const configured = EMU || !!(firebaseConfig.apiKey && firebaseConfig.projectId);
-const app = configured ? initializeApp(EMU ? { apiKey: 'demo', projectId: 'demo-carnet' } : firebaseConfig) : null;
+export const configured = EMU || !!firebaseConfig;
+const app = configured ? initializeApp(EMU ? { apiKey: 'demo', projectId: 'demo-carnet' } : firebaseConfig!) : null;
 const auth = app && initializeAuth(app, { persistence: [indexedDBLocalPersistence, inMemoryPersistence] });
 if (EMU && auth) connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
 

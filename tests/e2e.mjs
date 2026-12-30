@@ -3,7 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
-const URL_ = 'http://localhost:4173/carnet/', SHOTS = process.env.SHOTS;
+const URL_ = 'http://localhost:4173/', SHOTS = process.env.SHOTS;
 const UID = 'proprietaire';
 const MAIL = 'moi@example.com', PW = 'mot-de-passe-de-test';
 let bad = 0; const ok = (n, c) => { console.log(c ? 'ok  ' : 'FAIL', n); if (!c) bad++; };
@@ -176,12 +176,12 @@ try {
   await pro2.goto(URL_ + '?win=1&title=Sans%20onglet&url=https%3A%2F%2Fexemple.org'); ok('favori sans onglet : demande la connexion', await seen(pro2.locator('.err', { hasText: 'Sans onglet' }))); await login(pro2, true); ok('ancien favori : proposé et signalé', await seen(pro2.locator('.sh .err', { hasText: 'ancien' }))); await pro2.click('.go[data-a=keep]'); ok('puis enregistre après accord', await seen(card(ph, 'Sans onglet')));
 
   // Page isolée (COOP) : elle ne peut pas parler à Carnet, qui s'ouvre normalement
-  const iso = await PC.newPage(); await iso.route('**/isolee', r => r.fulfill({ contentType: 'text/html', headers: { 'Cross-Origin-Opener-Policy': 'same-origin' }, body: '<title>Isolee</title>x' })); await iso.goto('http://localhost:4173/isolee');
+  const iso = await PC.newPage(); await iso.route('**/isolee', r => r.fulfill({ contentType: 'text/html', headers: { 'Cross-Origin-Opener-Policy': 'same-origin' }, body: '<title>Isolee</title>x' })); await iso.goto('https://page.test/isolee');
   [pop] = await Promise.all([PC.waitForEvent('page'), iso.evaluate(c => { (0, eval)(c); }, code.slice(11))]);
   ok('page isolée : Carnet s’ouvre avec un message', await seen(pop.locator('.toast', { hasText: 'bloque le favori' })) && await pop.locator('#new').count() === 1); await pop.close();
 
   // Dans la page d'un autre site
-  const cadre = await PC.newPage(); await cadre.route('**/cadre', r => r.fulfill({ contentType: 'text/html', body: `<iframe src="${URL_}"></iframe>` })); await cadre.goto('http://localhost:4173/cadre');
+  const cadre = await PC.newPage(); await cadre.route('**/cadre', r => r.fulfill({ contentType: 'text/html', body: `<iframe src="${URL_}"></iframe>` })); await cadre.goto('https://page.test/cadre');
   ok('refuse de s’ouvrir dans un cadre', await seen(cadre.frameLocator('iframe').locator('.box', { hasText: 'propre onglet' })) && await cadre.frameLocator('iframe').locator('#new, #pw').count() === 0); await cadre.close();
 
   // Déconnexion
