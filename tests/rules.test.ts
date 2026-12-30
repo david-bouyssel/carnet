@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { deleteDoc, doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 const rules = readFileSync('firestore.rules', 'utf8');
-const ME = rules.match(/uid == '([^']+)'/)![1];
+const ME = 'proprietaire';
 let env: RulesTestEnvironment;
-beforeAll(async () => { env = await initializeTestEnvironment({ projectId: 'demo-carnet', firestore: { rules, host: '127.0.0.1', port: 8080 } }); });
+beforeAll(async () => { env = await initializeTestEnvironment({ projectId: 'demo-carnet', firestore: { rules, host: '127.0.0.1', port: 8080 } });
+  // Comme dans la console, qui passe outre les règles.
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), `proprietaires/${ME}`), {}));
+});
 afterAll(() => env.cleanup());
 const at = (db: any, uid: string) => doc(db, `users/${uid}/notes/n1`);
 
@@ -19,6 +22,20 @@ it('le propriétaire lit, écrit et supprime', async () => {
 it('un autre compte n’a accès à rien, même chez lui', async () => {
   const db = env.authenticatedContext('intrus').firestore();
   for (const u of [ME, 'intrus']) { await assertFails(getDoc(at(db, u))); await assertFails(setDoc(at(db, u), note)); await assertFails(deleteDoc(at(db, u))); }
+});
+it('le propriétaire lit toute la liste de ses notes', async () => {
+  await assertSucceeds(getDocs(collection(env.authenticatedContext(ME).firestore(), `users/${ME}/notes`)));
+});
+it('personne ne lit ni ne change la liste des propriétaires depuis l’application', async () => {
+  for (const u of [ME, 'intrus']) {
+    const db = env.authenticatedContext(u).firestore(), d = doc(db, `proprietaires/${u}`);
+    await assertFails(getDoc(d)); await assertFails(setDoc(d, {})); await assertFails(deleteDoc(d)); await assertFails(getDocs(collection(db, 'proprietaires')));
+  }
+});
+it('sans son document, le compte perd l’accès, et le retrouve ensuite', async () => {
+  const db = env.authenticatedContext('nouveau').firestore(), set = (on: boolean) => env.withSecurityRulesDisabled(async c => { const d = doc(c.firestore(), 'proprietaires/nouveau'); await (on ? setDoc(d, {}) : deleteDoc(d)); });
+  await assertFails(setDoc(at(db, 'nouveau'), note)); await set(true); await assertSucceeds(setDoc(at(db, 'nouveau'), note));
+  await set(false); await assertFails(getDoc(at(db, 'nouveau'))); await set(true); await assertSucceeds(getDoc(at(db, 'nouveau')));
 });
 it('un anonyme n’a accès à rien', async () => {
   const db = env.unauthenticatedContext().firestore();

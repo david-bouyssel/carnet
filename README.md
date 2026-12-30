@@ -52,7 +52,8 @@ L'offre gratuite de Firestore accepte 20 000 écritures par jour : au-delà, l'e
 
 ## Sécurité
 
-- Le code et `src/config.ts` sont publics, les notes non : `firestore.rules` n'ouvre la base qu'à un seul compte. Après une modification de ce fichier, le recopier dans la console Firebase (Firestore → Règles → Publier) ; il n'est pas déployé automatiquement.
+- Le code et `src/config.ts` sont publics, les notes non : `firestore.rules` n'ouvre la base qu'aux comptes déclarés, chacun sur ses propres notes. Pour déclarer un compte, créer à la main un document dans la console Firebase (Firestore → Données), collection `proprietaires`, avec l'UID du compte comme identifiant ; son contenu ne compte pas. Sans ce document, le compte n'a accès à rien.
+- Après une modification de `firestore.rules`, le recopier dans la console Firebase (Firestore → Règles → Publier) ; il n'est pas déployé automatiquement.
 - Les notes ne sont pas chiffrées de bout en bout : ne pas y mettre de mots de passe.
 - La session et la copie hors connexion sont accessibles aux autres pages publiées sous `david-bouyssel.github.io`, car elles partagent la même origine : une faille dans l'une d'elles suffit pour lire et modifier les notes. Seule une adresse propre à Carnet corrige ce point.
 - N'importe quel site peut ouvrir Carnet avec une note préremplie : rien n'est écrit sans un clic sur « Enregistrer ».
@@ -72,3 +73,7 @@ npm run build
 ```
 
 Chaque pull request lance tous ces tests (`.github/workflows/tests.yml`). Chaque push sur `main` publie le site (`.github/workflows/deploy.yml`).
+
+## Licence
+
+[MIT](LICENSE).

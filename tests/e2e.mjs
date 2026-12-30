@@ -4,12 +4,13 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const URL_ = 'http://localhost:4173/carnet/', SHOTS = process.env.SHOTS;
-const UID = readFileSync('firestore.rules', 'utf8').match(/uid == '([^']+)'/)[1];
+const UID = 'proprietaire';
 const MAIL = 'moi@example.com', PW = 'mot-de-passe-de-test';
 let bad = 0; const ok = (n, c) => { console.log(c ? 'ok  ' : 'FAIL', n); if (!c) bad++; };
 const errs = [];
 
 await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-carnet/accounts', { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: UID, email: MAIL, password: PW }) }).then(async r => { if (!r.ok) throw new Error(await r.text()); });
+await fetch(`http://127.0.0.1:8080/v1/projects/demo-carnet/databases/(default)/documents/proprietaires/${UID}`, { method: 'PATCH', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: '{}' }).then(async r => { if (!r.ok) throw new Error(await r.text()); });
 const srv = spawn('npx', ['vite', 'preview', '--outDir', 'dist-emu', '--port', '4173', '--strictPort'], { stdio: 'ignore', detached: true });
 for (let i = 0; i < 50; i++) { try { if ((await fetch(URL_)).ok) break; } catch { /* pas encore prêt */ } await new Promise(r => setTimeout(r, 200)); }
 
