@@ -183,5 +183,5 @@ const firebaseConfig = {
 };`)).toEqual(ok));
   it('lit aussi du JSON', () => expect(readConfig(JSON.stringify(ok))).toEqual(ok));
   it('vide : pas de config', () => { expect(readConfig(undefined)).toBeNull(); expect(readConfig(' \n')).toBeNull(); });
-  it('incomplète ou fausse : refusée', () => { expect(() => readConfig('{"apiKey":"x"}')).toThrow(/authDomain, projectId, appId/); expect(() => readConfig(JSON.stringify({ ...ok, projectId: 'a b' }))).toThrow(/projectId/); });
+  it('incomplète ou fausse : refusée', () => { expect(() => readConfig('{"apiKey":"x"}')).toThrow(/authDomain, projectId, appId/); expect(() => readConfig(JSON.stringify({ ...ok, projectId: 'a b' }))).toThrow(/projectId/); expect(() => readConfig(JSON.stringify({ ...ok, apiKey: 'AIzaSyCg••••' }))).toThrow(/masqués/); });
 });

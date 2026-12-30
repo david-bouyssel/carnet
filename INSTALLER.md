@@ -83,6 +83,7 @@ Exporter une sauvegarde avant (Réglages → Exporter) reste une bonne habitude.
 | Ce qui s'affiche | Quoi faire |
 | --- | --- |
 | « CARNET_CONFIG est vide » ou « incomplet » | Refaire la variable à l'étape 6, dans l'onglet **Variables** et non **Secrets** |
+| « apiKey contient des caractères masqués » | Recopier le bloc depuis la console Firebase, sans passer par une messagerie |
 | « Le secret FIREBASE_SERVICE_ACCOUNT est vide » | Refaire le secret à l'étape 6 |
 | « n'est pas une clé du projet » | La clé vient d'un autre projet : refaire l'étape 5 dans le bon |
 | Erreur 403 ou « permission » pendant la publication | Vérifier les quatre rôles dans Google Cloud → IAM, puis relancer |
