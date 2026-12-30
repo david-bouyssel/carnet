@@ -1,8 +1,12 @@
 # Carnet
 
-Mes liens, idées et notes, partagés entre un téléphone Android et plusieurs PC. Page web installable, sans serveur à maintenir : Firebase (offre gratuite) pour le site, les notes et la connexion.
+Ses liens, idées et notes, partagés entre un téléphone Android et plusieurs PC. Page web installable, sans serveur à maintenir : Firebase (offre gratuite) pour le site, les notes et la connexion.
 
-Adresse : https://carnet-96fe0.web.app/
+Carnet est prévu pour une personne par installation : chacun a sa copie, son adresse et sa base. **Pour avoir le sien, suivre [INSTALLER.md](INSTALLER.md)** ; tout se fait dans le navigateur.
+
+## Adresse de cette installation
+
+https://carnet-96fe0.web.app/
 
 L'ancienne adresse, https://david-bouyssel.github.io/carnet/, invite à passer à la nouvelle : « Continuer » envoie ce qui reste, déconnecte et efface la copie gardée sur l'appareil.
 
@@ -65,10 +69,10 @@ L'offre gratuite de Firestore accepte 20 000 écritures par jour : au-delà, l'e
 
 ## Publier
 
-Chaque push sur `main` publie les règles puis le site sur Firebase Hosting (`.github/workflows/deploy.yml`). Deux réglages du dépôt GitHub sont nécessaires, dans Settings → Secrets and variables → Actions ; sans eux, rien n'est publié :
+Chaque push sur `main` publie les règles puis le site sur Firebase Hosting (`.github/workflows/deploy.yml`). Deux réglages du dépôt GitHub sont nécessaires, dans Settings → Secrets and variables → Actions ; sans eux, rien n'est publié. [INSTALLER.md](INSTALLER.md) explique comment les obtenir :
 
 - **Variable `CARNET_CONFIG`** : le bloc `firebaseConfig` copié de la console Firebase (Paramètres du projet → Vos applications), tel quel.
-- **Secret `FIREBASE_SERVICE_ACCOUNT`** : la clé JSON d'un compte de service Google Cloud du même projet, avec les rôles Administrateur Firebase Hosting, Administrateur des règles Firebase, Lecteur de clés API et Consommateur Service Usage.
+- **Secret `FIREBASE_SERVICE_ACCOUNT`** : la clé JSON d'un compte de service Google Cloud du même projet, avec les rôles Firebase Hosting Admin, Firebase Rules Admin, API Keys Viewer et Service Usage Consumer.
 
 ## Développer
 
