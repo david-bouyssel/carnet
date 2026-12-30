@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bookmarklet, fromParams } from '../src/capture';
 import { dump, restore } from '../src/backup';
 import { plan, read, write } from '../src/bookmarks';
-import { byTag, clean, cleanTag, due, expiry, group, merges, parse, retag, safe, select, tree, type Branch, type Note } from '../src/model';
+import { byTag, clean, cleanTag, due, expiry, group, merges, month, parse, perDay, retag, safe, select, shift, spell, tree, type Branch, type Note } from '../src/model';
 
 const p = (o: Record<string, string>) => fromParams(new URLSearchParams(o));
 const n = (o: Partial<Note>): Note => ({ id: 'x', type: 'note', title: '', text: '', url: '', tags: [], pinned: false, createdAt: 0, updatedAt: 0, ...o });
@@ -73,6 +73,21 @@ describe('expiration', () => {
     expect('expires' in at()).toBe(false); expect('expires' in at(5)).toBe(false); expect(at('2028-02-29').expires).toBe('2028-02-29');
   });
   it('la sauvegarde garde la date', () => { const x = n({ id: 'abc', title: 'T', createdAt: 1000, updatedAt: 2000, expires: day }); expect(restore(dump([x]))).toEqual([x]); });
+});
+describe('calendrier', () => {
+  it('commence le lundi et connaît la longueur des mois', () => {
+    const m = (d: string) => { const { lead, days } = month(d); return [lead, days.length, days[0], days.at(-1)]; };
+    expect(m('2026-12-30')).toEqual([1, 31, '2026-12-01', '2026-12-31']);
+    expect(m('2028-02-29')).toEqual([1, 29, '2028-02-01', '2028-02-29']);
+    expect(m('2026-02-10')).toEqual([6, 28, '2026-02-01', '2026-02-28']);
+    expect(m('2027-02-10')[0]).toBe(0);
+  });
+  it('change de mois et d’année, sans déborder', () => {
+    expect([shift('2026-12-31', 1), shift('2027-01-31', -1), shift('2027-01-31', 1)]).toEqual(['2027-01-01', '2026-12-01', '2027-02-01']);
+    expect([shift('9999-12-05', 1), shift('0001-01-05', -1)]).toEqual(['9999-12-05', '0001-01-05']);
+  });
+  it('compte par jour, sans les notes sans date', () => expect([...perDay([n({ expires: '2026-12-30' }), n({ expires: '2026-12-30' }), n({ expires: '2027-01-02' }), n({ expires: '' }), n({})])]).toEqual([['2026-12-30', 2], ['2027-01-02', 1]]));
+  it('écrit le jour, même en l’an 26', () => { expect(spell('2026-12-30', { weekday: 'long', day: 'numeric', month: 'long' })).toBe('mercredi 30 décembre'); expect(spell('0026-01-01', { year: 'numeric' })).toBe('26'); });
 });
 describe('tags imbriqués', () => {
   const L = [n({ id: 'a', tags: ['cuisine/desserts', 'cuisine'] }), n({ id: 'b', tags: ['cuisine/plats', 'maison'] }), n({ id: 'c', tags: ['cuisine-rapide'] }), n({ id: 'd' }), n({ id: 'e', tags: ['voyage/été/plage'] })];

@@ -8,7 +8,7 @@ import * as capture from './capture';
 import { dump, restore } from './backup';
 import { links, plan, read, write, type Marks, type Plan } from './bookmarks';
 import { configured, ephemeral, explain, login, logout, start } from './firebase';
-import { asUrl, byTag, clean, cleanTag, due, expiry, group, host, KIND, KINDS, label, lineage, merges, newId, parse, retag, safe, select, SORT, today, tree, under, when, type Branch, type Kind, type Note, type Sort } from './model';
+import { asUrl, byTag, clean, cleanTag, due, expiry, group, host, KIND, KINDS, label, lineage, merges, month, newId, parse, perDay, retag, safe, select, shift, SORT, spell, today, tree, under, when, type Branch, type Kind, type Note, type Sort } from './model';
 import { connect, settle, type Store } from './notes';
 import { version, watch } from './update';
 
@@ -26,6 +26,7 @@ const PATH = {
   off: '<path d="M3 9.500a13 13 0 0 1 5-3M13 6a13 13 0 0 1 8 3.500M6.500 13a8 8 0 0 1 4-2M10 16.500a3 3 0 0 1 4 0M4 3l16 18"/>',
   ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', sync: '<path d="M5 11a7 7 0 0 1 12-4l2 2M19 13a7 7 0 0 1-12 4l-2-2M19 5v4h-4M5 19v-4h4"/>',
   date: '<path d="M5 6h14v14H5zM5 10.500h14M9 3.500V7M15 3.500V7"/>',
+  prev: '<path d="M15 5.500L8.500 12l6.500 6.500"/>',
   go: '<path d="M9 5.500l6.500 6.500L9 18.500"/>',
 };
 const ic = (k: keyof typeof PATH) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATH[k]}</svg>`;
@@ -38,7 +39,8 @@ const S = {
   notes: new Map<string, Note>(), pending: new Set<string>(), deleting: false, cached: true, loaded: false, fresh: new Set<string>(),
   q: '', type: '' as Kind | '', tag: '', sort: (Object.hasOwn(SORT, pref.get('sort')) ? pref.get('sort') : 'recent') as Sort, idea: false, max: PAGE,
   // Branches dépliées, et repliées pendant une recherche. Jamais gardées sur l'appareil : ce sont des noms de tags.
-  view: pref.get('view') === 'tree' ? 'tree' : 'list', open: new Set<string>(), shut: new Set<string>(),
+  view: ['tree', 'cal'].includes(pref.get('view')) ? pref.get('view') : 'list', open: new Set<string>(), shut: new Set<string>(),
+  day: today(), // jour choisi dans le calendrier
   ov: null as Overlay | null, mail: '', store: null as Store | null, relay: false, tags: [] as string[],
 };
 // Affiché dans la page d'un autre site, Carnet ne démarre pas (détournement de clic).
@@ -98,7 +100,21 @@ ${n.tags.length || n.expires || S.pending.has(n.id) ? `<div class="tg">${n.expir
 <div class="acts"><button class="ib${n.pinned ? ' on' : ''}" data-a="pin" aria-pressed="${n.pinned}" aria-label="${n.pinned ? 'Désépingler' : 'Épingler'}" title="${n.pinned ? 'Désépingler' : 'Épingler'}">${ic('pin')}</button><button class="ib big" data-a="edit" aria-label="Modifier" title="Modifier">${ic('edit')}</button><button class="ib big" data-a="del" aria-label="Supprimer" title="Supprimer">${ic('bin')}</button></div></article>`;
 
 const pen = (t: string) => t && `<button class="ib" data-a="retag" data-k="${esc(t)}" aria-label="Renommer ou déplacer #${esc(t)}" title="Renommer ou déplacer">${ic('edit')}</button>`;
+const MORE = '<button class="alt" data-a="more">Afficher plus de notes</button>';
 const isOpen = (path: string) => S.q ? !S.shut.has(path) : S.open.has(path);
+/** Le mois du jour choisi, puis les notes qui expirent ce jour-là. */
+function calendar(found: Note[], cards: (l: Note[]) => string) {
+  const count = perDay(found), now = today(), { lead, days } = month(S.day), here = found.filter(n => n.expires === S.day);
+  const title = spell(S.day, { month: 'long', year: 'numeric' }), full = (d: string) => spell(d, { weekday: 'long', day: 'numeric', month: 'long' }).replace(' 1 ', ' 1er '), long = full(S.day);
+  const cell = (d: string) => {
+    const c = count.get(d) || 0;
+    return `<button data-a="day" data-k="${d}" class="${d === now ? 'now' : ''}${d <= now ? ' late' : ''}" aria-pressed="${d === S.day}"${d === now ? ' aria-current="date"' : ''} aria-label="${full(d)}${c ? `, ${c > 1 ? c + ' notes' : '1 note'}` : ''}"><span>${+d.slice(8)}</span>${c ? `<b>${c}</b>` : ''}</button>`;
+  };
+  return `<section class="cal" aria-label="Calendrier des expirations"><header><h2 aria-live="polite">${title}</h2><button class="alt" data-a="now" aria-label="Aujourd’hui" title="Aujourd’hui">${ic('date')}<span>Aujourd’hui</span></button><button class="ib" data-a="month" data-k="-1" aria-label="Mois précédent" title="Mois précédent">${ic('prev')}</button><button class="ib" data-a="month" data-k="1" aria-label="Mois suivant" title="Mois suivant">${ic('go')}</button></header>
+<div class="grid">${['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'].map(d => `<small aria-hidden="true">${d}</small>`).join('')}${'<i></i>'.repeat(lead)}${days.map(cell).join('')}</div></section>
+<h2${here.length && S.day <= now ? ' class="due"' : ''}>${long[0].toUpperCase() + long.slice(1)}</h2>${cards(here)
+    || `<p class="nil">${S.q || S.type || S.tag ? 'Aucun résultat à cette date. <button data-a="clear">Tout afficher</button>' : 'Aucune note n’expire ce jour-là.'}</p>`}<button class="alt" data-a="addday">Ajouter à cette date</button>`;
+}
 function listed(found: Note[]) {
   let left = S.max;
   const cards = (l: Note[], at: string) => { const h = l.slice(0, Math.max(left, 0)).map(n => card(n, at)).join(''); left -= l.length; return h; };
@@ -107,6 +123,7 @@ function listed(found: Note[]) {
     return `<div class="br"><button class="bt" data-a="branch" data-k="${esc(b.path)}" aria-expanded="${on}">${ic('go')}<span>${b.path ? esc(b.name) : 'Sans tag'}</span><small>${b.count}</small></button>${pen(b.path)}</div>`
       + (on ? `<div class="sub">${b.kids.map(branch).join('')}${cards(b.notes, b.path)}</div>` : '');
   };
+  if (S.view === 'cal') return S.loaded || S.notes.size ? calendar(found, l => cards(l, '')) + (left < 0 ? MORE : '') : '';
   let h = '', g = '';
   // Ces deux vues rangent par tag : les notes expirées y ont leur propre section, en tête. L'arbre les garde aussi à leur place.
   const late = S.view === 'tree' || S.sort === 'tag' ? found.filter(n => due(n)) : [];
@@ -114,17 +131,17 @@ function listed(found: Note[]) {
   if (S.view === 'tree') h += tree(found).map(branch).join('');
   else if (S.sort === 'tag') for (const b of byTag(found, S.tag)) { if (left > 0) h += `<div class="sec"><h2>${b.path ? '#' + esc(b.path) : 'Sans tag'}</h2>${pen(b.path)}</div>`; h += cards(b.notes, b.path); }
   else { h = found.slice(0, left).map(n => { const k = group(n, S.sort), t = k !== g ? `<h2${due(n) ? ' class="due"' : ''}>${esc(k)}</h2>` : ''; g = k; return t + card(n); }).join(''); left -= found.length; }
-  return h + (left < 0 ? `<button class="alt" data-a="more">Afficher plus de notes</button>` : '');
+  return h + (left < 0 ? MORE : '');
 }
-/** Déplie l'arbre jusqu'à une note qu'on vient d'ajouter. */
-const reveal = (n: Note) => { for (const p of n.tags.length ? n.tags.flatMap(lineage) : ['']) S.open.add(p); };
+/** Déplie l'arbre, ou ouvre le calendrier, à l'endroit d'une note qu'on vient d'ajouter. */
+const reveal = (n: Note) => { if (n.expires) S.day = n.expires; for (const p of n.tags.length ? n.tags.flatMap(lineage) : ['']) S.open.add(p); };
 
 const shell = () => {
   root.innerHTML = `<header class="top"><div class="in"><h1 class="logo">Carnet</h1><div class="st" role="status"></div><button class="ib" data-a="settings" aria-label="Réglages">${ic('set')}</button></div></header>
 <form class="cmp in" id="new-form" autocomplete="off"><textarea class="fld" id="new" rows="1" placeholder="Écris une note ou colle un lien" aria-label="Nouvelle note ou lien"></textarea>
 <div class="row"><button type="button" class="chip" data-a="idea" aria-pressed="false">${ic('idee')}Idée</button><button type="button" class="chip" data-a="dated" aria-pressed="false">${ic('date')}Expiration</button><small></small><button class="go">Enregistrer</button></div><label class="row" id="new-exp-row" hidden>Expire le<input class="fld" id="new-exp" type="date" max="9999-12-31"></label></form>
 <div class="find"><div class="in"><div class="sr"><div class="sb">${ic('find')}<input class="fld" type="search" id="q" placeholder="Rechercher" aria-label="Rechercher"><button class="ib" data-a="clearq" aria-label="Effacer la recherche">${ic('x')}</button></div>
-<div class="sort"><select id="sort" aria-label="Trier par">${Object.entries(SORT).map(([k, l]) => `<option value="${k}"${k === S.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>${seg([['list', 'Liste'], ['tree', 'Arborescence']], S.view, 'view')}<div class="chips"></div></div></div>
+<div class="sort"><select id="sort" aria-label="Trier par">${Object.entries(SORT).map(([k, l]) => `<option value="${k}"${k === S.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>${seg([['list', 'Liste'], ['tree', 'Arborescence'], ['cal', 'Calendrier']], S.view, 'view')}<div class="chips"></div></div></div>
 <main class="list in"></main>`;
 };
 /** Montre ou retire la date d'expiration de la note en cours de saisie. */
@@ -151,7 +168,7 @@ function render() {
   $('[data-a=idea]').ariaPressed = String(S.idea);
   $('[data-a=clearq]').hidden = !S.q;
   for (const b of root.querySelectorAll<HTMLElement>('[data-a=view]')) b.ariaPressed = String(b.dataset.k === S.view);
-  const all = [...S.notes.values()], flat = S.view === 'list';
+  const all = [...S.notes.values()], flat = S.view !== 'tree';
   if (S.tag && !S.tags.includes(S.tag)) S.tag = '';
   const chips = $('.chips'), left = chips.scrollLeft;
   chips.innerHTML = [['', 'Tout'], ...Object.entries(KINDS)].map(([k, l]) => `<button class="chip" data-a="type" data-k="${k}" aria-pressed="${S.type === k}">${l} ${k ? all.filter(n => n.type === k).length : all.length}</button>`).join('')
@@ -258,6 +275,13 @@ function download(text: string, type: string, name: string, ext: string) {
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
+/** Choisit un jour du calendrier. Si ses notes sont trop bas (téléphone), remonte le calendrier juste sous la recherche. */
+function go(d: string) {
+  S.day = d; S.max = PAGE; render();
+  const f = $('.cmp'), h = root.querySelector('.list > h2');
+  if (h && h.getBoundingClientRect().bottom + 110 > innerHeight) scrollTo({ top: f.offsetTop + f.offsetHeight });
+}
+
 /* Actions */
 const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
   settings: () => open('settings'), import: () => open('import'), close: () => close(),
@@ -266,7 +290,11 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
   idea: () => { S.idea = !S.idea; render(); },
   type: b => { S.type = b.dataset.k as Kind; S.max = PAGE; render(); },
   tag: b => { const t = b.dataset.k!, inNote = !!b.closest('.n'); S.tag = !inNote && S.tag === t ? '' : t; S.max = PAGE; render(); if (inNote) { scrollTo({ top: 0 }); root.querySelector('.chips [data-a=tag][aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); } },
-  view: b => { S.view = b.dataset.k!; pref.set('view', S.view); S.tag = ''; S.max = PAGE; render(); },
+  view: b => { S.view = b.dataset.k!; S.day = today(); pref.set('view', S.view); S.tag = ''; if (S.view === 'cal') return go(S.day); S.max = PAGE; render(); },
+  day: b => go(b.dataset.k!), now: () => go(today()),
+  // Un autre mois s'ouvre sur aujourd'hui, sinon sur son premier jour qui a des notes.
+  month: b => { const d = shift(S.day, +b.dataset.k!), m = d.slice(0, 7), t = today(); go(t.startsWith(m) ? t : [...perDay(select([...S.notes.values()], S)).keys()].filter(x => x.startsWith(m)).sort()[0] || d); },
+  addday: () => { dated(true); $<HTMLInputElement>('#new-exp').value = S.day; scrollTo({ top: 0 }); $('#new').focus({ preventScroll: true }); },
   branch: b => { const p = b.dataset.k!, s = S.q ? S.shut : S.open; if (!s.delete(p)) s.add(p); render(); },
   retag: b => open('retag', { tag: b.dataset.k!, nt: b.dataset.k! }),
   doretag: () => {
@@ -394,7 +422,7 @@ document.addEventListener('submit', e => {
 });
 // Une note peut expirer pendant que Carnet reste ouvert.
 let day = today();
-const midnight = () => { if (day !== today()) { day = today(); if (S.loaded) render(); } };
+const midnight = () => { if (day !== today()) { if (S.day === day) S.day = today(); day = today(); if (S.loaded) render(); } };
 setInterval(midnight, 30_000); document.addEventListener('visibilitychange', midnight);
 for (const ev of ['online', 'offline']) addEventListener(ev, () => { if (S.loaded) render(); });
 
