@@ -2,10 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /users/{uid}/notes/{id} {
+      // Le compte doit avoir un document proprietaires/<son UID>, créé à la main dans la console.
+      // L'application n'a aucun accès à cette collection : tout ce qui n'est pas écrit ici est refusé.
       function owner() {
         return request.auth != null
           && request.auth.uid == uid
-          && uid == 'K4wdmaOcDlQYJh9ENtOZlQCrPLu2';
+          && exists(/databases/$(database)/documents/proprietaires/$(uid));
       }
       // Même forme que Note dans src/model.ts ; les tailles sont très au-dessus de l'usage normal.
       function valid(n) {
