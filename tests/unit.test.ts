@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { readConfig } from '../firebase-config.mjs';
 import { bookmarklet, fromParams } from '../src/capture';
 import { dump, restore } from '../src/backup';
 import { plan, read, write } from '../src/bookmarks';
@@ -167,4 +168,20 @@ describe('favoris du navigateur', () => {
       { url: l[0].url, title: l[0].title, tags: l[0].tags, createdAt: l[0].createdAt }, { url: 'https://b.fr/', title: 'b.fr', tags: [], createdAt: 1600000000000 }]);
   });
   it('lit vite un gros fichier', () => { const t = Date.now(); expect(read('<DL>' + Array.from({ length: 20000 }, (_, i) => `<DT><A HREF="https://a.fr/${i}" ICON="data:${'A'.repeat(500)}">${i}</A>`).join('\n') + '</DL>').marks).toHaveLength(20000); expect(Date.now() - t).toBeLessThan(3000); });
+});
+
+describe('config Firebase', () => {
+  const ok = { apiKey: 'AIza_x-1', authDomain: 'p-1.firebaseapp.com', projectId: 'p-1', appId: '1:2:web:3' };
+  it('lit le bloc copié de la console', () => expect(readConfig(`// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIza_x-1",
+  authDomain: "p-1.firebaseapp.com",
+  projectId: "p-1",
+  storageBucket: "p-1.firebasestorage.app",
+  messagingSenderId: "2",
+  appId: "1:2:web:3"
+};`)).toEqual(ok));
+  it('lit aussi du JSON', () => expect(readConfig(JSON.stringify(ok))).toEqual(ok));
+  it('vide : pas de config', () => { expect(readConfig(undefined)).toBeNull(); expect(readConfig(' \n')).toBeNull(); });
+  it('incomplète ou fausse : refusée', () => { expect(() => readConfig('{"apiKey":"x"}')).toThrow(/authDomain, projectId, appId/); expect(() => readConfig(JSON.stringify({ ...ok, projectId: 'a b' }))).toThrow(/projectId/); });
 });

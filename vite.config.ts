@@ -1,7 +1,9 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { readConfig } from './firebase-config.mjs';
 
-const base = '/carnet/';
+// « / » partout, sauf pour la copie laissée à l'ancienne adresse (deploy.yml).
+const base = process.env.CARNET_BASE || '/';
 const csp = (emu: boolean): Plugin => ({
   name: 'csp', apply: 'build',
   transformIndexHtml: () => [{
@@ -16,6 +18,8 @@ const csp = (emu: boolean): Plugin => ({
 
 export default defineConfig(({ mode }) => ({
   base,
+  // Variable GitHub pour la publication, fichier .env.local pour développer.
+  define: { __FIREBASE__: JSON.stringify(mode === 'emu' ? null : readConfig(loadEnv(mode, process.cwd(), 'CARNET_').CARNET_CONFIG)) },
   build: { chunkSizeWarningLimit: 900 },
   plugins: [csp(mode === 'emu'), VitePWA({
     registerType: 'autoUpdate', injectRegister: 'script-defer',
@@ -30,6 +34,7 @@ export default defineConfig(({ mode }) => ({
       share_target: { action: './', method: 'GET', params: { title: 'title', text: 'text', url: 'url' } },
     },
     // Une nouvelle version s'active sans attendre la fermeture de tous les onglets ; src/update.ts propose alors de recharger.
-    workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,woff2,png}'], navigateFallback: base + 'index.html' },
+    workbox: { skipWaiting: true, clientsClaim: true, globPatterns: ['**/*.{js,css,html,woff2,png}'], navigateFallback: base + 'index.html',
+      navigateFallbackDenylist: [/^\/__\//] },
   })],
 }));

@@ -7,9 +7,10 @@ import './style.css';
 import * as capture from './capture';
 import { dump, restore } from './backup';
 import { links, plan, read, write, type Marks, type Plan } from './bookmarks';
+import { movedTo } from './config';
 import { configured, ephemeral, explain, login, logout, start } from './firebase';
 import { asUrl, byTag, clean, cleanTag, due, expiry, group, host, KIND, KINDS, label, lineage, merges, month, newId, parse, perDay, retag, safe, select, shift, SORT, spell, today, tree, under, when, type Branch, type Kind, type Note, type Sort } from './model';
-import { connect, settle, type Store } from './notes';
+import { connect, sent, settle, type Store } from './notes';
 import { version, watch } from './update';
 
 const $ = <T extends HTMLElement = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s)!;
@@ -32,7 +33,7 @@ const PATH = {
 const ic = (k: keyof typeof PATH) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATH[k]}</svg>`;
 
 /* État */
-type Panel = 'capture' | 'edit' | 'settings' | 'import' | 'bye' | 'retag' | 'del' | 'marks' | 'marked';
+type Panel = 'capture' | 'edit' | 'settings' | 'import' | 'bye' | 'retag' | 'del' | 'marks' | 'marked' | 'move';
 interface Overlay { k: Panel; n?: Note; back?: Overlay; tag?: string; nt?: string; raw?: string; err?: string; marks?: Marks; file?: string; did?: Plan }
 const PAGE = 200;
 const S = {
@@ -69,6 +70,21 @@ let stale = false;
 function offer() {
   stale = true;
   up.innerHTML = `<div class="toast"><span>Nouvelle version de Carnet.${ephemeral ? ' Il faudra te reconnecter.' : ''}</span><button data-a="update">Mettre à jour</button><button data-a="later" aria-label="Plus tard" title="Plus tard">${ic('x')}</button></div>`;
+}
+/* Ancienne adresse : tout envoyer, puis ne rien laisser ici avant de continuer à la nouvelle. */
+function moving() {
+  up.innerHTML = `<div class="toast"><span>Carnet a déménagé.</span><button data-a="move">Continuer</button><button data-a="later" aria-label="Plus tard" title="Plus tard">${ic('x')}</button></div>`;
+}
+async function move(b: HTMLButtonElement) {
+  const wait = (m: string) => { S.ov!.err = m; b.disabled = false; draw(); };
+  S.ov!.err = '';
+  if (document.querySelector<HTMLTextAreaElement>('#new')?.value.trim()) return wait('Une note est en cours de saisie. Ferme ce panneau, puis enregistre-la ou efface-la.');
+  b.disabled = true;
+  if (!navigator.onLine || !await sent(8000) || S.pending.size || S.deleting) { if (S.ov?.k === 'move') wait('Des notes ne sont peut-être pas encore envoyées. Attends que « Synchronisé » s’affiche en haut, puis réessaie.'); return; }
+  if (S.ov?.k === 'move') await bye(); // panneau fermé entre-temps : on ne déconnecte pas
+}
+function movedScreen() {
+  root.innerHTML = `<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Carnet a déménagé. Il n’y a plus de notes gardées à cette adresse sur cet appareil.</p><a class="go" href="${esc(movedTo)}">Ouvrir ${esc(host(movedTo))}</a><div class="hint"><p>À la nouvelle adresse, connecte-toi avec le même compte : tes notes y sont.</p><p>Sur Android, désinstalle cet ancien Carnet, puis installe le nouveau.</p><p>Sur PC, remplace le favori « + Carnet » depuis Réglages → Installer Carnet.</p></div></div></div>`;
 }
 function update() {
   // Avec « Ne rien garder », les notes pas encore envoyées n'existent que dans cette page.
@@ -217,10 +233,11 @@ const VIEWS: Record<Panel, () => string> = {
   },
   marked: () => { const { add, grow } = S.ov!.did!; return `${head('Import terminé')}<p>${[add.length && (add.length > 1 ? num(add.length) + ' liens ajoutés' : '1 lien ajouté'), grow.length && (grow.length > 1 ? num(grow.length) + ' liens complétés' : '1 lien complété')].filter(Boolean).join(', ')}.<span class="hint">${ephemeral ? 'Garde cette page ouverte jusqu’à ce que « Synchronisé » s’affiche en haut.' : navigator.onLine ? 'L’envoi vers tes autres appareils continue en arrière-plan.' : 'Hors connexion : l’envoi se fera au retour du réseau.'} L’import ne peut plus être annulé une fois ce panneau fermé.</span></p><footer><button class="alt" data-a="undomarks">Annuler l’import</button><button class="go" data-a="close">Terminé</button></footer>`; },
   bye: () => `${head('Se déconnecter ?')}<p>${S.pending.size > 1 ? S.pending.size + ' notes ne sont pas encore synchronisées et seront perdues.' : 'Une modification n’est pas encore synchronisée et sera perdue.'}</p><footer><button class="alt" data-a="close">Rester</button><button class="go" data-a="logoutYes">Se déconnecter</button></footer>`,
+  move: () => `${head('Carnet a déménagé')}<p>La nouvelle adresse est <b>${esc(host(movedTo))}</b>. Tes notes y sont déjà.</p><p>Avant de continuer, Carnet vérifie que tout est envoyé, te déconnecte ici et efface la copie gardée sur cet appareil.</p>${errBox()}<footer><button class="alt" data-a="close">Plus tard</button><button class="go" data-a="moveYes">Déconnecter et continuer</button></footer>`,
   del: () => `${head('Supprimer cette note ?')}<p class="cut">« ${esc(label(S.ov!.n!))} »</p><span class="hint">Tu pourras encore annuler pendant quelques secondes.</span><footer><button class="alt" data-a="close">Annuler</button><button class="go" data-a="delYes">Supprimer</button></footer>`,
   retag: () => { const all = [...S.notes.values()], from = S.ov!.tag!, c = retag(all, from, from).length, sub = S.tags.some(t => t !== from && under(t, from)); return `${head('Renommer ou déplacer')}<p>#${esc(from)}<span class="hint">${c > 1 ? c + ' notes concernées' : '1 note concernée'}${sub ? ', sous-tags compris' : ''}.</span></p>${fld('nt', 'Nouveau nom', S.ov!.nt || '', 'autocapitalize="none" autocomplete="off" aria-describedby="retag-hint"')}<span class="hint" id="retag-hint">Pour le ranger dans un autre tag, écris par exemple autre-tag/${esc(from.split('/').pop())}.</span>${errBox()}<div class="err" id="merge" role="status" ${merges(all, from, cleanTag(S.ov!.nt || '')) ? '' : 'hidden'}>Ce tag existe déjà : les deux seront réunis.</div><footer><button class="alt" data-a="close">Annuler</button><button class="go" data-a="doretag">Renommer</button></footer>`; },
 };
-const NAME: Record<Panel, string> = { retag: 'Renommer ou déplacer', capture: 'Ajouter à Carnet', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter', marks: 'Importer des favoris', marked: 'Import terminé', del: 'Supprimer cette note ?' };
+const NAME: Record<Panel, string> = { retag: 'Renommer ou déplacer', capture: 'Ajouter à Carnet', edit: 'Modifier', settings: 'Réglages', import: 'Importer', bye: 'Se déconnecter', marks: 'Importer des favoris', marked: 'Import terminé', move: 'Carnet a déménagé', del: 'Supprimer cette note ?' };
 let from: HTMLElement | null = null;
 function draw(first = false) {
   const f = document.activeElement?.id, top = slot.querySelector('.sh')?.scrollTop || 0;
@@ -360,6 +377,7 @@ const A: Record<string, (b: HTMLElement, n?: Note) => void> = {
     close(); toast('Import annulé');
   },
   again: () => location.reload(),
+  move: () => open('move'), moveYes: b => void move(b as HTMLButtonElement),
   update, later: () => { up.innerHTML = ''; },
   favinfo: () => toast('Fais glisser ce bouton dans ta barre de favoris'),
   favcopy: () => navigator.clipboard.writeText(capture.bookmarklet(base())).then(() => toast('Code copié'), () => toast('Copie refusée par le navigateur')),
@@ -438,7 +456,7 @@ async function signIn() {
   try { await login($<HTMLInputElement>('#mail').value.trim(), $<HTMLInputElement>('#pw').value, $<HTMLInputElement>('#eph').checked); }
   catch (e) { er.textContent = explain(e); er.hidden = false; b.disabled = false; }
 }
-const failure = (e: any) => toast(e?.code === 'permission-denied' ? 'Refusé par la base : vérifie que les règles Firestore publiées sont à jour (UID compris), ou la taille de la note.' : `Erreur de la base (${e?.code || e}).`);
+const failure = (e: any) => toast(e?.code === 'permission-denied' ? 'Refusé par la base : vérifie que les règles Firestore publiées sont à jour et que ton compte a son document dans « proprietaires », ou la taille de la note.' : `Erreur de la base (${e?.code || e}).`);
 
 /* Avec « Ne rien garder », la fenêtre du favori n'a pas la session :
    elle confie la note à un onglet Carnet déjà ouvert. */
@@ -465,7 +483,7 @@ if (!win && !framed) watch(offer);
 if (framed) {
   root.innerHTML = '<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Carnet s’ouvre seulement dans son propre onglet.</p></div></div>';
 } else if (!configured) {
-  root.innerHTML = '<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Configuration à compléter : ajoute les valeurs Firebase dans <b>src/config.ts</b>.</p></div></div>';
+  root.innerHTML = '<div class="login"><div class="box"><h1 class="logo">Carnet</h1><p>Configuration à compléter : la variable <b>CARNET_CONFIG</b> manque. Voir le README.</p></div></div>';
 } else {
   // Firebase vérifie la session en ligne avant de répondre, parfois pendant plus de 30 secondes.
   setTimeout(() => {
@@ -477,12 +495,12 @@ if (framed) {
     if (!user) {
       if (conn) return location.reload();
       if (win && await ask('ask', cap!)) { S.relay = true; return openCapture(); }
-      return loginScreen();
+      return movedTo ? movedScreen() : loginScreen();
     }
     if (conn) return;
     S.mail = user.email || '';
     if (!ephemeral) void navigator.storage?.persist?.();
-    if (win) root.innerHTML = ''; else { shell(); resume(); if (stale && ephemeral) offer(); }
+    if (win) root.innerHTML = ''; else { shell(); resume(); if (stale && ephemeral) offer(); else if (movedTo && !stale) moving(); }
     conn = connect(user.uid, v => {
       S.notes = v.notes; S.pending = v.pending; S.deleting = v.deleting; S.cached = v.cached; S.loaded = S.loaded || !v.cached || v.notes.size > 0 || !navigator.onLine;
       for (const id of v.arrived) { S.fresh.add(id); setTimeout(() => S.fresh.delete(id), 2400); }

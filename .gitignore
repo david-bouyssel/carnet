@@ -1,5 +1,6 @@
 node_modules/
 dist/
-dist-emu/
+dist-*/
 *.log
 .firebase/
+.env.local
