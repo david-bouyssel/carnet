@@ -35,7 +35,7 @@ Toujours dans la console Firebase, ouvrir **Authentication** :
 
 Dans **Firestore → Données** (Data) :
 
-1. Créer une collection nommée exactement `proprietaires`.
+1. Tout à gauche, à la racine de la base, créer une collection nommée exactement `proprietaires`, sans accent. Elle ne doit pas se trouver à l'intérieur d'un autre document.
 2. Dans **ID du document**, coller l'UID. Le contenu ne compte pas : mettre un champ `nom` au choix si la console en demande un.
 3. Enregistrer.
 
@@ -90,4 +90,4 @@ Exporter une sauvegarde avant (Réglages → Exporter) reste une bonne habitude.
 | « there is no Hosting site » | Console Firebase → Hosting → Commencer, puis relancer |
 | « E-mail ou mot de passe incorrect » | Vérifier l'utilisateur à l'étape 3 |
 | Une erreur `auth/operation-not-allowed` | Activer E-mail/Mot de passe à l'étape 3 |
-| « Refusé par la base » | Vérifier le nom `proprietaires` et l'UID à l'étape 4 |
+| « Refusé par la base » | À l'étape 4, vérifier que `proprietaires` est à la racine de la base, à côté de `users` si elle existe déjà, que son nom est exact et que l'ID du document est bien l'UID |
