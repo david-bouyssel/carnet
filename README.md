@@ -27,6 +27,8 @@ Après la mise à jour qui apporte les sous-tags, recharger Carnet sur chaque ap
 
 Facultative, pour tous les types : « Expiration » sous le champ de saisie, ou plus tard dans « Modifier ». Dès le jour choisi (heure de l'appareil), la note passe en rouge en tête de liste, avant les épinglées et quel que soit le tri ; dans l'arborescence, elle reste aussi dans ses tags. Repousser ou effacer la date la remet à sa place. Une date déjà passée met la note en alerte tout de suite. Carnet n'envoie pas de notification.
 
+**Calendrier** : choisir « Calendrier » sous la recherche. Chaque jour du mois montre combien de notes expirent, en rouge jusqu'à aujourd'hui ; toucher un jour affiche ses notes. La recherche et les filtres s'y appliquent. « Ajouter à cette date » prépare la saisie avec le jour choisi.
+
 Une ancienne version de Carnet encore ouverte ne peut plus modifier une note qui a une date : la base refuse, pour ne pas perdre la date. Recharger Carnet sur cet appareil suffit.
 
 ## Mettre à jour

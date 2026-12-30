@@ -31,11 +31,31 @@ export const today = (d = new Date()) => `${String(d.getFullYear()).padStart(4, 
 const isDay = (s: string) => /^\d{4}-\d\d-\d\d$/.test(s) && new Date(s + 'T00:00:00Z').getTime() > -Infinity && new Date(s + 'T00:00:00Z').toISOString().startsWith(s);
 /** Vrai dès le jour d'expiration. */
 export const due = (n: Note, day = today()) => !!n.expires && n.expires <= day;
+/** Un jour AAAA-MM-JJ en date locale. Le détour par 2000 évite que Date lise l'an 26 comme 1926. */
+const dateOf = (day: string) => { const [y, m, d] = day.split('-').map(Number), t = new Date(2000, m - 1, d); t.setFullYear(y); return t; };
+export const spell = (day: string, o: Intl.DateTimeFormatOptions) => dateOf(day).toLocaleDateString('fr-FR', o);
 export const expiry = (n: Note, day = today()) => {
   if (!n.expires) return '';
   if (n.expires === day) return 'Expire aujourd’hui';
-  const [y, m, d] = n.expires.split('-').map(Number), at = new Date(2000, m - 1, d); at.setFullYear(y);
-  return (n.expires < day ? 'Expiré depuis le ' : 'Expire le ') + at.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', ...(n.expires.slice(0, 4) !== day.slice(0, 4) && { year: 'numeric' }) });
+  return (n.expires < day ? 'Expiré depuis le ' : 'Expire le ') + spell(n.expires, { day: 'numeric', month: 'short', ...(n.expires.slice(0, 4) !== day.slice(0, 4) && { year: 'numeric' }) });
+};
+
+/* Calendrier des expirations */
+/** Les jours du mois qui contient `day`, et le nombre de cases vides avant le 1er (semaine du lundi au dimanche). */
+export function month(day: string) {
+  const first = dateOf(day.slice(0, 8) + '01'), last = new Date(first); last.setMonth(last.getMonth() + 1, 0);
+  return { lead: (first.getDay() + 6) % 7, days: Array.from({ length: last.getDate() }, (_, i) => day.slice(0, 8) + String(i + 1).padStart(2, '0')) };
+}
+/** Le 1er d'un autre mois. Reste dans les années à quatre chiffres. */
+export function shift(day: string, by: number) {
+  const t = dateOf(day.slice(0, 8) + '01'); t.setMonth(t.getMonth() + by);
+  return t.getFullYear() < 1 || t.getFullYear() > 9999 ? day : today(t);
+}
+/** Combien de notes expirent chaque jour. */
+export const perDay = (notes: Note[]) => {
+  const count = new Map<string, number>();
+  for (const { expires: e } of notes) if (e) count.set(e, (count.get(e) || 0) + 1);
+  return count;
 };
 
 /** Lit la saisie : une adresse seule devient un lien, #mot devient un tag. */
