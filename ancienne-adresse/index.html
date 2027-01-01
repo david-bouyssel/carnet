@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Carnet a déménagé</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif}
+main{max-width:400px;padding:24px}
+h1{font-size:24px;margin:0 0 12px}
+button{font:inherit;min-height:44px;padding:0 16px}
+small{display:block;margin-top:16px;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Carnet a déménagé</h1>
+<p>Cette adresse ne sert plus. Ouvre Carnet à sa nouvelle adresse, avec le même compte.</p>
+<small>Sur Android, désinstalle cet ancien Carnet. Sur PC, remplace le favori « + Carnet » depuis Réglages → Installer Carnet, à la nouvelle adresse.</small>
+<div id="copy" hidden>
+<p>Une ancienne copie de tes notes est encore sur cet appareil. Vérifie que rien ne manque à la nouvelle adresse, puis efface-la : des notes jamais envoyées seraient perdues.</p>
+<button id="wipe" type="button">Effacer l’ancienne copie</button>
+</div>
+<p id="done" role="status"></p>
+</main>
+<script src="page.js"></script>
+</body>
+</html>

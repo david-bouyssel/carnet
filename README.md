@@ -4,12 +4,6 @@ Ses liens, idées et notes, partagés entre un téléphone Android et plusieurs 
 
 Carnet est prévu pour une personne par installation : chacun a sa copie, son adresse et sa base. **Pour avoir le sien, suivre [INSTALLER.md](INSTALLER.md)** ; tout se fait dans le navigateur.
 
-## Adresse de cette installation
-
-https://carnet-96fe0.web.app/
-
-L'ancienne adresse, https://david-bouyssel.github.io/carnet/, invite à passer à la nouvelle : « Continuer » envoie ce qui reste, déconnecte et efface la copie gardée sur l'appareil.
-
 ## Installer
 
 **Android** : ouvrir l'adresse dans Chrome, menu ⋮, « Ajouter à l'écran d'accueil », puis « Installer ». Carnet apparaît alors dans le menu Partager, et demande confirmation avant d'enregistrer.
@@ -62,7 +56,7 @@ L'offre gratuite de Firestore accepte 20 000 écritures par jour : au-delà, l'e
 - `firestore.rules` est publié avec le site, à chaque fusion dans `main`. Une règle modifiée seulement dans la console est donc remplacée à la publication suivante.
 - Le secret `FIREBASE_SERVICE_ACCOUNT` permet de changer le site et les règles, donc d'atteindre les notes : protéger le compte GitHub par une double authentification. En cas de doute, supprimer la clé dans Google Cloud (IAM → Comptes de service → Clés).
 - Les notes ne sont pas chiffrées de bout en bout : ne pas y mettre de mots de passe.
-- Carnet a une adresse à lui seul : aucune autre page ne partage sa session ni sa copie hors connexion. Sur un appareil resté à l'ancienne adresse, elles restent accessibles aux autres pages publiées sous `david-bouyssel.github.io`.
+- Carnet a une adresse à lui seul : aucune autre page ne partage sa session ni sa copie hors connexion.
 - N'importe quel site peut ouvrir Carnet avec une note préremplie : rien n'est écrit sans un clic sur « Enregistrer ».
 - **Appareil perdu** : console Firebase → Authentication → désactiver le compte (ou réinitialiser le mot de passe, ce qui ferme toutes les sessions). La copie des notes s'efface quand Carnet est rouvert avec du réseau ; sans réseau, elle reste lisible. Les modifications non synchronisées de cet appareil sont perdues.
 - Si une note est modifiée à deux endroits, la dernière version arrivée au serveur gagne.

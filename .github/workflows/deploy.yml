@@ -3,7 +3,7 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: pages, cancel-in-progress: false }
+concurrency: { group: site, cancel-in-progress: false }
 # Actions figées par empreinte. Le site est construit dans un job qui n'a pas la clé de publication.
 # Réglages du dépôt (Settings → Secrets and variables → Actions) :
 #   variable CARNET_CONFIG : le bloc firebaseConfig de la console Firebase ;
@@ -31,20 +31,12 @@ jobs:
       - name: Calculer la version
         env: { SERIE: "0.1", DEPUIS: fa9c813 }
         run: |
-          n=$(git rev-list --count --first-parent "$DEPUIS..HEAD" -- . ':!*.md' ':!tests' ':!.github' ':!firestore.rules' ':!firebase.json')
+          n=$(git rev-list --count --first-parent "$DEPUIS..HEAD" -- . ':!*.md' ':!tests' ':!.github' ':!firestore.rules' ':!firebase.json' ':!ancienne-adresse')
           test "$n" -ge 1
           echo "VITE_VERSION=$SERIE.$((n - 1))" | tee -a "$GITHUB_ENV"
       - run: npm run build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with: { name: site, path: dist, if-no-files-found: error, retention-days: 7 }
-      # Temporaire : l'ancienne adresse de Carnet, qui invite à passer à la nouvelle.
-      - name: Construire la copie de l'ancienne adresse
-        if: github.repository == 'david-bouyssel/carnet'
-        env: { CARNET_BASE: /carnet/, VITE_DEMENAGE: "https://carnet-96fe0.web.app/" }
-        run: npm run build -- --outDir dist-ancien
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
-        if: github.repository == 'david-bouyssel/carnet'
-        with: { path: dist-ancien }
   publier:
     needs: construire
     runs-on: ubuntu-latest
@@ -75,14 +67,3 @@ jobs:
           npx firebase deploy --only hosting --project "$projet" --non-interactive | tee "$RUNNER_TEMP/site.log"
           # L'adresse ne reprend pas toujours l'identifiant du projet.
           echo "url=$(grep -oE 'https://[a-z0-9-]+\.web\.app' "$RUNNER_TEMP/site.log" | tail -1)" >> "$GITHUB_OUTPUT"
-  # Temporaire, comme la copie construite plus haut. Après la nouvelle adresse, pour ne jamais y renvoyer trop tôt.
-  ancienne-adresse:
-    needs: publier
-    if: github.repository == 'david-bouyssel/carnet'
-    runs-on: ubuntu-latest
-    permissions: { pages: write, id-token: write }
-    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
-    steps:
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
-      - id: pages
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

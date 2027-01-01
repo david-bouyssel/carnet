@@ -50,8 +50,5 @@ export function connect(uid: string, onView: (v: View) => void, onError: (e: any
   return { store, stop };
 }
 
-/** Tout est-il arrivé au serveur ? Faux après « ms » sans réponse. */
-export const sent = (ms: number) => Promise.race([waitForPendingWrites(openDb()).then(() => true, () => false), new Promise<boolean>(r => setTimeout(() => r(false), ms))]);
-
 /** Laisse aux écritures le temps de partir avant de fermer une fenêtre. */
 export const settle = (ms: number) => Promise.race([waitForPendingWrites(openDb()).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
