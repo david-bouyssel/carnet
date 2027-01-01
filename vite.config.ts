@@ -2,8 +2,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import { readConfig } from './firebase-config.mjs';
 
-// « / » partout, sauf pour la copie laissée à l'ancienne adresse (deploy.yml).
-const base = process.env.CARNET_BASE || '/';
+const base = '/';
 const csp = (emu: boolean): Plugin => ({
   name: 'csp', apply: 'build',
   transformIndexHtml: () => [{

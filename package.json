@@ -10,7 +10,7 @@
     "emu": "firebase emulators:exec --only auth,firestore --project demo-carnet",
     "test:rules": "npm run emu -- \"vitest run tests/rules.test.ts\"",
     "build:emu": "vite build --mode emu --outDir dist-emu",
-    "test:e2e": "npm run build:emu && npm run emu -- \"node tests/e2e.mjs && node tests/move.mjs\""
+    "test:e2e": "npm run build:emu && npm run emu -- \"node tests/e2e.mjs\""
   },
   "dependencies": {
     "firebase": "^13.5.1"

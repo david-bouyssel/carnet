@@ -28,7 +28,7 @@ a{color:inherit;text-underline-offset:3px;overflow-wrap:anywhere}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .cmp .row{padding:8px 0 14px}
 .cmp small{flex:1;font-size:14px;color:var(--soft)}
-.go{min-height:44px;padding:0 18px;background:var(--key);color:var(--keyink);font-weight:600;border-radius:10px}a.go{display:grid;place-items:center;text-decoration:none}
+.go{min-height:44px;padding:0 18px;background:var(--key);color:var(--keyink);font-weight:600;border-radius:10px}
 .go:hover{filter:brightness(1.12)}.go:disabled{opacity:.6;cursor:default}
 .alt{flex:none;white-space:nowrap;min-height:44px;padding:0 14px;font-weight:600;border:1.5px solid var(--soft);border-radius:10px}
 .alt:hover{background:var(--wash)}
